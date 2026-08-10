@@ -91,6 +91,8 @@ Useful flags:
 | `jobpilot status` | Print the status table in the terminal |
 | `jobpilot export -o out.csv` | Write the status table to `.xlsx` or `.csv` |
 | `jobpilot eval` | Score the classifier against postings you labelled by hand |
+| `jobpilot discover --location India` | Find live openings on public ATS job boards |
+| `jobpilot add <url>` | Add one job you found on LinkedIn, Naukri or anywhere else |
 | `jobpilot reset` | Clear the local database (does not un-submit anything) |
 
 ## 4. The dashboard
@@ -242,6 +244,46 @@ synthetic rows with real postings you have labelled yourself, **before** you loo
 the classifier says. Numbers measured on the shipped examples prove only that the harness
 runs.
 
+### Finding the openings
+
+```powershell
+cp config/boards.example.yaml config/boards.yaml   # add company board slugs
+jobpilot discover --location India --out data/input/companies.xlsx
+jobpilot import
+```
+
+Discovery reads **public, unauthenticated** job board APIs — Greenhouse, Lever and Ashby.
+They return the full job description inline, so every posting is classified (and researched,
+with citations) without a browser ever opening.
+
+It prints what it dropped and why:
+
+```
+2465 postings from 7 board(s), 0 failed -> 8 kept
+(dropped 2353 on location, 104 on role, 0 duplicate)
+```
+
+That line is the feature, not decoration. These boards skew hard to US and EU employers —
+in the run above, 2,353 of 2,465 live postings were outside India. A filter that silently
+returned 8 rows would be indistinguishable from a broken one. Coverage is exactly what you
+put in `config/boards.yaml`, so add the slugs of companies you actually want.
+
+### LinkedIn, Indeed, Naukri
+
+**JobPilot does not sign in to job boards and does not scrape them.** LinkedIn's User
+Agreement names headless browsers specifically, and the account at risk would be yours — the
+one thing you cannot afford to lose while job hunting.
+
+Instead, browse those boards yourself and hand over the link:
+
+```powershell
+jobpilot add https://www.linkedin.com/jobs/view/123456
+```
+
+or paste it into the box in the dashboard toolbar. Most board Apply buttons redirect to the
+employer's own Greenhouse or Lever, which JobPilot already fills — so a pasted link usually
+gets the whole pipeline anyway.
+
 ## 9. Layout
 
 ```
@@ -253,6 +295,7 @@ src/jobpilot/
   matching/            keyword scoring -> High / Stretch / No match
   research/            plan -> harvest -> assess; every claim cites its evidence
   eval/                score the classifier against hand-labelled postings
+  sourcing/            discover openings via public ATS APIs; intake a pasted URL
   browser/
     session.py         Playwright lifecycle, screenshots, artifacts
     careers.py         find the relevant opening on a careers site

@@ -48,9 +48,7 @@ async def test_a_404_is_not_retried_because_the_board_does_not_exist() -> None:
 
 
 async def test_persistent_server_errors_give_up_and_raise() -> None:
-    client, seen = client_returning(
-        httpx.Response(500), httpx.Response(500), httpx.Response(500)
-    )
+    client, seen = client_returning(httpx.Response(500), httpx.Response(500), httpx.Response(500))
 
     with pytest.raises(HttpError):
         await get_json("https://x.test/jobs", client=client, retries=2, backoff=0.0)

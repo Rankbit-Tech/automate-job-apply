@@ -22,6 +22,7 @@ from jobpilot.api.schemas import (
     ApplicationRow,
     BatchSubmitRequest,
     BatchSubmitResponse,
+    FromUrlRequest,
     ImportRequest,
     RunRequest,
     SubmitRequest,
@@ -45,6 +46,7 @@ from jobpilot.models import Application, CandidateProfile, Status
 from jobpilot.pipeline.runner import PipelineRunner
 from jobpilot.pipeline.submit_service import SubmissionService
 from jobpilot.research.factory import build_llm
+from jobpilot.sourcing.intake import IntakeError, row_from_url
 from jobpilot.store.repository import META_EXCEL_SHEET, ApplicationRepository
 
 log = get_logger(__name__)
@@ -203,6 +205,26 @@ def create_app(settings: Settings | None = None, autorun: bool = False) -> FastA
     async def list_applications(status: str | None = Query(default=None)) -> list[ApplicationRow]:
         wanted = Status(status) if status else None
         return [ApplicationRow.from_application(a) for a in state.repo.list_all(wanted)]
+
+    @app.post("/api/applications/from-url")
+    async def add_from_url(request: FromUrlRequest) -> dict[str, Any]:
+        """Add one posting by URL.
+
+        This is the supported way to bring a LinkedIn, Indeed or Naukri job into JobPilot:
+        you browse the board yourself and paste the link. JobPilot does not sign in to job
+        boards, so your account is never the one running an automation.
+        """
+        try:
+            row = row_from_url(request.url, company=request.company, location=request.location)
+        except IntakeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        application = state.repo.upsert_from_input(row)
+        return {
+            "id": application.id,
+            "company": application.company,
+            "careers_url": application.careers_url,
+        }
 
     @app.get("/api/applications/{application_id}")
     async def get_application(application_id: int) -> dict[str, Any]:

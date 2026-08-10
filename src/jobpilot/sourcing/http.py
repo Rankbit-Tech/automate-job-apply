@@ -30,13 +30,19 @@ async def get_json(
     url: str,
     *,
     client: httpx.AsyncClient | None = None,
-    timeout: float = DEFAULT_TIMEOUT,
+    timeout_per_request: float = DEFAULT_TIMEOUT,
     retries: int = DEFAULT_RETRIES,
     backoff: float = 1.0,
 ) -> Any:
-    """GET `url` and return parsed JSON, retrying only what is worth retrying."""
+    """GET `url` and return parsed JSON, retrying only what is worth retrying.
+
+    `timeout_per_request` bounds each attempt, not the call: with retries and backoff the
+    total wall time can reach roughly `timeout_per_request * (retries + 1)` plus the sleeps.
+    The name says so rather than leaving a caller to find out. It applies only when this
+    function owns the client — a client passed in brings its own timeout.
+    """
     owned = client is None
-    active = client or httpx.AsyncClient(timeout=timeout, follow_redirects=True)
+    active = client or httpx.AsyncClient(timeout=timeout_per_request, follow_redirects=True)
 
     try:
         last: Exception | None = None

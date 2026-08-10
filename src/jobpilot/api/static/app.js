@@ -503,6 +503,26 @@ async function showDetail(id) {
   );
 }
 
+/**
+ * Add one job by URL.
+ *
+ * This is the whole of JobPilot's LinkedIn/Naukri/Indeed story: you browse them yourself,
+ * and paste the link here. Nothing signs in to a job board on your behalf.
+ */
+async function addByUrl() {
+  const field = $("add-url");
+  const url = field.value.trim();
+  if (!url) return;
+
+  const created = await api("/api/applications/from-url", {
+    method: "POST",
+    body: JSON.stringify({ url }),
+  });
+  field.value = "";
+  toast(`Added ${created.company}`, "ok");
+  await refresh();
+}
+
 /* ---------------------------------------------------------------- events */
 
 document.addEventListener("click", async (event) => {
@@ -534,6 +554,14 @@ document.addEventListener("click", async (event) => {
   } catch (error) {
     toast(error.message, "err");
   }
+});
+
+$("btn-add-url").addEventListener("click", () => {
+  addByUrl().catch((error) => toast(error.message, "err"));
+});
+$("add-url").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  addByUrl().catch((error) => toast(error.message, "err"));
 });
 
 $("modal").addEventListener("click", (event) => {

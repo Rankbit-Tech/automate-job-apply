@@ -45,6 +45,7 @@ from jobpilot.sourcing.boards import BoardsError, load_boards
 from jobpilot.sourcing.discover import DiscoveryReport
 from jobpilot.sourcing.discover import discover as run_discovery
 from jobpilot.sourcing.export import to_company_inputs, write_workbook
+from jobpilot.sourcing.intake import IntakeError, row_from_url
 from jobpilot.sourcing.registry import SOURCE_NAMES, build_sources
 from jobpilot.store.repository import META_EXCEL_SHEET, ApplicationRepository
 
@@ -488,6 +489,28 @@ def discover(
             f"only 4 of Stripe's 553 live postings are in India. Add more board tokens to "
             f"{board_path}, or drop --location to see what is there.[/yellow]"
         )
+
+
+@app.command()
+def add(
+    url: str = typer.Argument(..., help="A job posting URL you found yourself"),
+    company: str = typer.Option("", "--company", "-c", help="Override the employer name"),
+) -> None:
+    """Add one job you found on LinkedIn, Naukri, Indeed or anywhere else.
+
+    You browse the board; JobPilot only takes the link. It never signs in to a job board,
+    which is what keeps your account out of their automation-detection systems.
+    """
+    _, repo = _bootstrap()
+    try:
+        row = row_from_url(url, company=company or None)
+    except IntakeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    application = repo.upsert_from_input(row)
+    console.print(f"[green]Added[/green] {application.company} — {application.careers_url}")
+    console.print("Run [bold]jobpilot run[/bold] to research and fill it.")
 
 
 def _select(repo: ApplicationRepository, scope: str) -> list[Application]:

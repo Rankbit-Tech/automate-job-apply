@@ -16,6 +16,7 @@ data/jobpilot.db
 data/jobpilot.db-*
 config/candidate.yaml
 config/settings.yaml
+config/boards.yaml
 .env
 
 # Playwright

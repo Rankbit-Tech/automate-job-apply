@@ -36,6 +36,14 @@ class RunRequest(BaseModel):
     ids: list[int] = Field(default_factory=list)
 
 
+class FromUrlRequest(BaseModel):
+    """A job link the user found themselves on a board JobPilot will not automate."""
+
+    url: str
+    company: str | None = None
+    location: str | None = None
+
+
 class ApplicationRow(BaseModel):
     """One dashboard row, flattened for the UI."""
 

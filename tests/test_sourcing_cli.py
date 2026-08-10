@@ -59,9 +59,7 @@ def boards(tmp_path: Path) -> Path:
 def test_discovery_writes_an_importable_workbook(tmp_path: Path) -> None:
     out = tmp_path / "companies.xlsx"
 
-    result = runner.invoke(
-        app, ["discover", "--boards", str(boards(tmp_path)), "--out", str(out)]
-    )
+    result = runner.invoke(app, ["discover", "--boards", str(boards(tmp_path)), "--out", str(out)])
 
     assert result.exit_code == 0, result.output
     assert out.exists()
