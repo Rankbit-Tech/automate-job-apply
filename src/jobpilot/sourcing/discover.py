@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from jobpilot.matching.classifier import RoleClassifier
 from jobpilot.models import FitLevel
-from jobpilot.sourcing.locations import location_matches
+from jobpilot.sourcing.locations import location_matches, title_matches
 from jobpilot.sourcing.models import Posting
 from jobpilot.sourcing.ports import SourcePort
 
@@ -55,9 +55,15 @@ async def discover(
     *,
     classifier: RoleClassifier,
     location: str = "",
+    role: str = "",
     concurrency: int = DEFAULT_CONCURRENCY,
 ) -> DiscoveryReport:
-    """Fetch, score, filter, dedupe and rank. Never raises because one board is down."""
+    """Fetch, score, filter, dedupe and rank. Never raises because one board is down.
+
+    `role` and the classifier answer different questions. The classifier asks "is this
+    security work I could do?"; `role` asks "is this the job I searched for?". Searching
+    "SOC Analyst" should not return every security opening at every company, so both apply.
+    """
     report = DiscoveryReport()
     by_name = {source.name: source for source in sources}
     semaphore = asyncio.Semaphore(concurrency)
@@ -89,6 +95,10 @@ async def discover(
     for posting in collected:
         if not location_matches(posting.location, location):
             report.dropped_by_location += 1
+            continue
+
+        if not title_matches(posting.title, role):
+            report.dropped_by_role += 1
             continue
 
         result = classifier.classify(posting.title, posting.description)

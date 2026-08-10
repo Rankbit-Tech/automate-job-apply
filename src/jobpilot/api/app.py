@@ -12,8 +12,9 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import httpx
 from fastapi import Body, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -22,6 +23,8 @@ from jobpilot.api.schemas import (
     ApplicationRow,
     BatchSubmitRequest,
     BatchSubmitResponse,
+    BulkUrlRequest,
+    DiscoverRequest,
     FromUrlRequest,
     ImportRequest,
     RunRequest,
@@ -42,16 +45,32 @@ from jobpilot.io_.excel import (
     read_companies,
 )
 from jobpilot.logging_setup import get_logger, setup_logging
+from jobpilot.matching.classifier import RoleClassifier
 from jobpilot.models import Application, CandidateProfile, Status
 from jobpilot.pipeline.runner import PipelineRunner
 from jobpilot.pipeline.submit_service import SubmissionService
 from jobpilot.research.factory import build_llm
+from jobpilot.sourcing.boards import BoardsError, load_boards
+from jobpilot.sourcing.discover import discover as run_discovery
 from jobpilot.sourcing.intake import IntakeError, row_from_url
+from jobpilot.sourcing.registry import SOURCE_NAMES, build_sources
 from jobpilot.store.repository import META_EXCEL_SHEET, ApplicationRepository
 
 log = get_logger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+#: Rows worth revisiting on a re-run: processed, but they never produced an application.
+#: SUBMITTED, READY_TO_SUBMIT and SKIPPED are left alone — sent, good, or declined.
+RETRYABLE = frozenset(
+    {
+        Status.PENDING,
+        Status.ERROR,
+        Status.NO_MATCH,
+        Status.NEEDS_MANUAL,
+        Status.EMAIL_MANUAL,
+    }
+)
 
 MAX_RESUME_BYTES = 10 * 1024 * 1024
 MAX_WORKBOOK_BYTES = 25 * 1024 * 1024
@@ -94,7 +113,11 @@ class DashboardState:
         return self.run_task is not None and not self.run_task.done()
 
 
-def create_app(settings: Settings | None = None, autorun: bool = False) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    autorun: bool = False,
+    autorun_scope: str = "pending",
+) -> FastAPI:
     """`autorun` starts the fill pass as a background task once the server is up.
 
     Crawling 90 careers pages takes minutes. Doing it before serving the page means
@@ -115,7 +138,7 @@ def create_app(settings: Settings | None = None, autorun: bool = False) -> FastA
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         log.info("Dashboard ready — http://%s:%d", settings.server.host, settings.server.port)
         if autorun:
-            _start_background_run(state)
+            _start_background_run(state, autorun_scope)
         yield
         if state.is_running and state.run_task is not None:
             state.run_task.cancel()
@@ -205,6 +228,81 @@ def create_app(settings: Settings | None = None, autorun: bool = False) -> FastA
     async def list_applications(status: str | None = Query(default=None)) -> list[ApplicationRow]:
         wanted = Status(status) if status else None
         return [ApplicationRow.from_application(a) for a in state.repo.list_all(wanted)]
+
+    @app.post("/api/discover")
+    async def discover_jobs(request: DiscoverRequest) -> dict[str, Any]:
+        """Search public ATS job boards. Saves nothing — the caller picks what to keep."""
+        board_path = settings.root / "config" / "boards.yaml"
+        try:
+            board_map = load_boards(board_path)
+        except (FileNotFoundError, BoardsError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        names = [n for n in request.sources if n] or list(SOURCE_NAMES)
+        unknown = [n for n in names if n not in SOURCE_NAMES]
+        if unknown:
+            raise HTTPException(
+                status_code=400,
+                detail=f"unknown source(s): {', '.join(unknown)}; "
+                f"valid: {', '.join(SOURCE_NAMES)}",
+            )
+
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as http:
+            report = await run_discovery(
+                build_sources(names, http),
+                board_map,
+                classifier=RoleClassifier(settings.matching),
+                location=request.location,
+                role=request.role,
+            )
+
+        return {
+            "summary": report.summary(),
+            "fetched": report.fetched,
+            "boards_failed": report.boards_failed,
+            "postings": [
+                {
+                    "company": s.posting.company,
+                    "title": s.posting.title,
+                    "url": s.posting.url,
+                    "location": s.posting.location,
+                    "source": s.posting.source,
+                    "fit": str(s.fit),
+                    "score": s.score,
+                    "matched_keywords": s.matched_keywords,
+                }
+                for s in report.scored
+            ],
+        }
+
+    @app.post("/api/applications/bulk-urls")
+    async def add_bulk_urls(request: BulkUrlRequest) -> dict[str, Any]:
+        """Add many postings at once — a pasted block of links, or a search result.
+
+        A bad line costs itself and nothing else: the good URLs are still added, and the
+        failures come back with the reason so they can be fixed rather than silently lost.
+        """
+        added = 0
+        failed: list[dict[str, str]] = []
+
+        pending: list[tuple[str, str | None, str | None]] = [
+            (raw, None, None) for raw in request.urls
+        ]
+        pending += [(item.url, item.company, item.location) for item in request.items]
+
+        for raw, company, location in pending:
+            # A pasted block has blank lines in it. That is not an error worth reporting.
+            if not raw.strip():
+                continue
+            try:
+                row = row_from_url(raw, company=company, location=location)
+            except IntakeError as exc:
+                failed.append({"url": raw, "reason": str(exc)})
+                continue
+            state.repo.upsert_from_input(row)
+            added += 1
+
+        return {"added": added, "failed": failed}
 
     @app.post("/api/applications/from-url")
     async def add_from_url(request: FromUrlRequest) -> dict[str, Any]:
@@ -380,13 +478,13 @@ def create_app(settings: Settings | None = None, autorun: bool = False) -> FastA
 # --------------------------------------------------------------------------------------
 
 
-def _start_background_run(state: DashboardState) -> None:
+def _start_background_run(state: DashboardState, scope: str = "pending") -> None:
     """Kick off the pending rows without blocking the page from loading."""
     if state.profile is None:
         log.info("No profile yet — open 'Profile & files' before running.")
         return
 
-    targets = _select_for_run(state, RunRequest(scope="pending"))
+    targets = _select_for_run(state, RunRequest(scope=cast(Any, scope)))
     if not targets:
         log.info("Nothing pending to fill.")
         return
@@ -515,6 +613,8 @@ def _select_for_run(state: DashboardState, request: RunRequest) -> list[Applicat
         if state.settings.pipeline.skip_already_submitted:
             return [a for a in all_rows if a.status is not Status.SUBMITTED]
         return all_rows
+    if request.scope == "retry":
+        return [a for a in all_rows if a.status in RETRYABLE]
     return [a for a in all_rows if a.status in {Status.PENDING, Status.ERROR}]
 
 

@@ -146,6 +146,50 @@ def test_artifact_route_serves_files_inside_the_artifacts_dir(client: TestClient
     assert client.get("/api/artifacts/acme/shot.png").status_code == 200
 
 
+class TestRetryScope:
+    """After a run every row has a verdict, so plain `start` has nothing pending and
+    looks broken — and improvements to matching never reach the decided rows."""
+
+    def _seed(self, client: TestClient) -> dict[str, int]:
+        client.post("/api/import")
+        repo = ApplicationRepository(client.settings.db_path)  # type: ignore[attr-defined]
+        rows = repo.list_all()
+        assert len(rows) == 2
+        ids = {}
+        for row, status in zip(rows, [Status.NO_MATCH, Status.SUBMITTED], strict=True):
+            assert row.id is not None
+            repo.set_status(row.id, status)
+            ids[status.value] = row.id
+        return ids
+
+    def test_pending_scope_ignores_decided_rows(self, client: TestClient) -> None:
+        self._seed(client)
+        body = client.post("/api/run", json={"scope": "pending"}).json()
+        assert body["started"] is False  # nothing pending — this is the "looks broken" case
+
+    def test_retry_scope_picks_up_rows_that_produced_nothing(self, client: TestClient) -> None:
+        self._seed(client)
+        body = client.post("/api/run", json={"scope": "retry"}).json()
+        assert body["started"] is True
+        assert body["queued"] == 1  # the no_match row, not the submitted one
+
+    def test_retry_never_touches_a_submitted_row(self, client: TestClient) -> None:
+        ids = self._seed(client)
+        client.post("/api/run", json={"scope": "retry"})
+        repo = ApplicationRepository(client.settings.db_path)  # type: ignore[attr-defined]
+        assert repo.get(ids["submitted"]).status is Status.SUBMITTED  # type: ignore[union-attr]
+
+    def test_retry_leaves_a_good_fill_alone(self, client: TestClient) -> None:
+        """A ready-to-submit row is valuable output; re-running could only lose it."""
+        app_id = _ready_row(client.settings)  # type: ignore[attr-defined]
+        body = client.post("/api/run", json={"scope": "retry"}).json()
+        queued_ids = {a.id for a in ApplicationRepository(
+            client.settings.db_path  # type: ignore[attr-defined]
+        ).list_all() if a.status is Status.READY_TO_SUBMIT}
+        assert app_id in queued_ids
+        assert body["started"] is False
+
+
 def test_run_with_nothing_to_do(client: TestClient) -> None:
     body = client.post("/api/run", json={"scope": "pending"}).json()
     assert body["started"] is False

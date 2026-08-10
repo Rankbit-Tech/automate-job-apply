@@ -224,6 +224,11 @@ def start(
     port: int = typer.Option(None, "--port"),
     headed: bool = typer.Option(False, "--headed", help="Watch the browser work"),
     no_run: bool = typer.Option(False, "--no-run", help="Skip research/fill, just open the UI"),
+    rescan: bool = typer.Option(
+        False,
+        "--rescan",
+        help="Also revisit rows that found no role or needed manual work",
+    ),
     open_browser: bool = typer.Option(True, "--open/--no-open", help="Open the dashboard"),
 ) -> None:
     """Import, fill every pending application, then open the dashboard. One command."""
@@ -265,7 +270,9 @@ def start(
             "run `jobpilot init` for a template."
         )
 
-    targets = _select(repo, "pending")
+    scope = "retry" if rescan else "pending"
+    targets = _select(repo, scope)
+
     if no_run:
         console.print("[dim]Skipping the research/fill pass (--no-run).[/dim]")
     elif targets:
@@ -273,10 +280,12 @@ def start(
             f"Filling [bold]{len(targets)}[/bold] applications in the background "
             "(nothing is submitted) — the dashboard updates as they finish."
         )
+    else:
+        _explain_nothing_to_do(repo)
 
     # Serve first, fill second: crawling 90 careers pages takes minutes, and watching a
     # console while the browser stays shut is the wrong way round.
-    _serve(settings, host, port, open_browser, autorun=not no_run)
+    _serve(settings, host, port, open_browser, autorun=not no_run, scope=scope)
 
 
 def _serve(
@@ -285,6 +294,7 @@ def _serve(
     port: int | None,
     open_browser: bool,
     autorun: bool = False,
+    scope: str = "pending",
 ) -> None:
     import uvicorn
 
@@ -301,7 +311,7 @@ def _serve(
 
     console.print(f"\nReview and confirm at [bold]{url}[/bold]  (Ctrl+C to stop)")
     uvicorn.run(
-        create_app(settings, autorun=autorun),
+        create_app(settings, autorun=autorun, autorun_scope=scope),
         host=settings.server.host,
         port=settings.server.port,
         log_level="warning",
@@ -396,6 +406,7 @@ def evaluate(
 @app.command()
 def discover(
     boards: Path = typer.Option(None, "--boards", "-b", help="Board list YAML"),
+    role: str = typer.Option("", "--role", "-r", help="e.g. 'SOC Analyst' — filters titles"),
     location: str = typer.Option("", "--location", "-l", help="e.g. India, Bengaluru"),
     sources: str = typer.Option("", "--sources", help="Comma-separated; default all"),
     out: Path = typer.Option(None, "--out", "-o", help="Workbook to write"),
@@ -426,6 +437,7 @@ def discover(
                 board_map,
                 classifier=RoleClassifier(settings.matching),
                 location=location,
+                role=role,
             )
 
     try:
@@ -513,10 +525,49 @@ def add(
     console.print("Run [bold]jobpilot run[/bold] to research and fill it.")
 
 
+#: Rows a re-run should revisit: they were processed but never produced an application.
+#: Excludes SUBMITTED (sent), READY_TO_SUBMIT (a good fill worth keeping) and SKIPPED
+#: (you said no).
+RETRYABLE = frozenset(
+    {
+        Status.PENDING,
+        Status.ERROR,
+        Status.NO_MATCH,
+        Status.NEEDS_MANUAL,
+        Status.EMAIL_MANUAL,
+    }
+)
+
+
+def _explain_nothing_to_do(repo: ApplicationRepository) -> None:
+    """Say why there is nothing to fill, rather than starting up and looking broken.
+
+    After a run every row has a verdict, so a plain re-run has no pending work — which
+    reads as "start did nothing" unless we spell out what is actually sitting there.
+    """
+    counts = repo.status_counts()
+    retryable = sum(counts.get(s.value, 0) for s in RETRYABLE)
+    if not counts:
+        console.print("[dim]No companies imported yet — upload your list in the dashboard.[/dim]")
+        return
+
+    console.print("[dim]Nothing pending.[/dim] Current rows: " + ", ".join(
+        f"{n} {s.replace('_', ' ')}" for s, n in sorted(counts.items())
+    ))
+    if retryable:
+        console.print(
+            f"[yellow]{retryable}[/yellow] of them found no role or needed manual work. "
+            "Re-run those with [bold].\\start.ps1 -Rescan[/bold] "
+            "(or pick 'Rows that produced nothing' in the dashboard)."
+        )
+
+
 def _select(repo: ApplicationRepository, scope: str) -> list[Application]:
     rows = repo.list_all()
     if scope == "all":
         return [r for r in rows if r.status is not Status.SUBMITTED]
+    if scope == "retry":
+        return [r for r in rows if r.status in RETRYABLE]
     return [r for r in rows if r.status in {Status.PENDING, Status.ERROR}]
 
 

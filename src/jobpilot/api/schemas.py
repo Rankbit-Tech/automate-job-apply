@@ -32,7 +32,7 @@ class ImportRequest(BaseModel):
 
 
 class RunRequest(BaseModel):
-    scope: Literal["pending", "all", "selected"] = "pending"
+    scope: Literal["pending", "retry", "all", "selected"] = "pending"
     ids: list[int] = Field(default_factory=list)
 
 
@@ -42,6 +42,34 @@ class FromUrlRequest(BaseModel):
     url: str
     company: str | None = None
     location: str | None = None
+
+
+class BulkItem(BaseModel):
+    """A posting we already know something about, e.g. one a search returned."""
+
+    url: str
+    company: str | None = None
+    location: str | None = None
+
+
+class BulkUrlRequest(BaseModel):
+    """Many postings at once.
+
+    `urls` is for a pasted block, where all we have is the link. `items` is for search
+    results, where the board already told us the company and location — re-deriving those
+    from the URL would be a downgrade.
+    """
+
+    urls: list[str] = Field(default_factory=list)
+    items: list[BulkItem] = Field(default_factory=list)
+
+
+class DiscoverRequest(BaseModel):
+    """A job search. Both filters are optional; empty means 'do not filter on this'."""
+
+    role: str = ""
+    location: str = ""
+    sources: list[str] = Field(default_factory=list)
 
 
 class ApplicationRow(BaseModel):

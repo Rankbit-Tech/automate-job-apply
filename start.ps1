@@ -14,6 +14,7 @@
 .EXAMPLE
     .\start.ps1
     .\start.ps1 -Headed          # watch the browser work
+    .\start.ps1 -Rescan          # also revisit rows that found no role / needed manual work
     .\start.ps1 -NoRun           # just open the dashboard
     .\start.ps1 -Port 9000
 #>
@@ -21,6 +22,7 @@
 param(
     [switch]$Headed,
     [switch]$NoRun,
+    [switch]$Rescan,
     [int]$Port
 )
 
@@ -51,6 +53,7 @@ if (-not (Test-Path "config\settings.yaml")) {
 $arguments = @("-m", "jobpilot.cli", "start")
 if ($Headed) { $arguments += "--headed" }
 if ($NoRun) { $arguments += "--no-run" }
+if ($Rescan) { $arguments += "--rescan" }
 if ($Port) { $arguments += @("--port", "$Port") }
 
 & $python @arguments

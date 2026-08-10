@@ -503,23 +503,144 @@ async function showDetail(id) {
   );
 }
 
-/**
- * Add one job by URL.
- *
- * This is the whole of JobPilot's LinkedIn/Naukri/Indeed story: you browse them yourself,
- * and paste the link here. Nothing signs in to a job board on your behalf.
- */
-async function addByUrl() {
-  const field = $("add-url");
-  const url = field.value.trim();
-  if (!url) return;
+/* ---------------------------------------------------------------- sourcing */
 
-  const created = await api("/api/applications/from-url", {
-    method: "POST",
-    body: JSON.stringify({ url }),
+/**
+ * Search live job boards by role and location.
+ *
+ * Nothing is saved until you tick rows and press Add. Searching is a look, not a
+ * commitment, so a bad search costs nothing but the wait.
+ */
+function showFindDialog() {
+  openModal(
+    "Find jobs",
+    `<div class="find-form">
+       <label>Role <input id="find-role" class="input" placeholder="SOC Analyst" /></label>
+       <label>Location <input id="find-location" class="input" placeholder="India" /></label>
+     </div>
+     <p class="sub">Searches public Greenhouse, Lever and Ashby boards listed in
+        <code>config/boards.yaml</code>. Leave a field blank to not filter on it.</p>
+     <div id="find-results"></div>`,
+    `<button class="btn" data-act="close">Close</button>
+     <button class="btn btn-primary" id="btn-run-find">Search</button>`
+  );
+
+  $("btn-run-find").addEventListener("click", () => {
+    runFind().catch((error) => toast(error.message, "err"));
   });
-  field.value = "";
-  toast(`Added ${created.company}`, "ok");
+  $("find-role").focus();
+}
+
+async function runFind() {
+  const role = $("find-role").value.trim();
+  const location = $("find-location").value.trim();
+  const results = $("find-results");
+  results.innerHTML = '<p class="muted">Searching…</p>';
+
+  const found = await api("/api/discover", {
+    method: "POST",
+    body: JSON.stringify({ role, location }),
+  });
+
+  if (!found.postings.length) {
+    results.innerHTML = `<p class="muted">${escapeHtml(found.summary)}</p>
+      <p>Nothing matched. Coverage is exactly the companies listed in
+         <code>config/boards.yaml</code> — add more board slugs, or widen the filters.</p>`;
+    return;
+  }
+
+  const rows = found.postings
+    .map(
+      (posting, index) => `<tr>
+         <td><input type="checkbox" class="find-pick" id="pick-${index}" checked
+                    data-url="${escapeHtml(posting.url)}"
+                    data-company="${escapeHtml(posting.company)}"
+                    data-location="${escapeHtml(posting.location || "")}" /></td>
+         <td><label for="pick-${index}">${escapeHtml(posting.company)}</label></td>
+         <td><a href="${escapeHtml(posting.url)}" target="_blank" rel="noopener">${escapeHtml(posting.title)}</a></td>
+         <td>${escapeHtml(posting.location || "—")}</td>
+         <td>${fitBadge(posting.fit)}</td>
+       </tr>`
+    )
+    .join("");
+
+  results.innerHTML = `<p class="sub">${escapeHtml(found.summary)}</p>
+    <table class="grid find-grid">
+      <thead><tr><th></th><th>Company</th><th>Role</th><th>Location</th><th>Fit</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+
+  $("modal-foot").innerHTML = `<button class="btn" data-act="close">Close</button>
+    <button class="btn btn-primary" id="btn-add-found">Add selected</button>`;
+  $("btn-add-found").addEventListener("click", () => {
+    addSelected().catch((error) => toast(error.message, "err"));
+  });
+}
+
+async function addSelected() {
+  // Send company and location too. The board already told us both; re-deriving them from
+  // the URL downstream would turn "Acme Security" into "Acme".
+  const items = [...document.querySelectorAll(".find-pick:checked")].map((box) => ({
+    url: box.dataset.url,
+    company: box.dataset.company,
+    location: box.dataset.location,
+  }));
+  if (!items.length) {
+    toast("Nothing selected.", "err");
+    return;
+  }
+
+  const result = await api("/api/applications/bulk-urls", {
+    method: "POST",
+    body: JSON.stringify({ items }),
+  });
+  closeModal();
+  toast(`Added ${result.added} job(s)`, "ok");
+  await refresh();
+}
+
+/**
+ * Paste a block of links.
+ *
+ * This is the whole of JobPilot's LinkedIn/Naukri/Indeed story: you search there yourself,
+ * copy the links, paste them here. Nothing signs in to a job board on your behalf, which is
+ * what keeps your account out of their automation detection.
+ */
+function showAddLinksDialog() {
+  openModal(
+    "Add links",
+    `<p class="sub">One URL per line. Paste as many as you like — LinkedIn, Naukri,
+        Indeed, or a company careers page.</p>
+     <textarea id="bulk-urls" class="input bulk-urls" rows="10"
+               placeholder="https://www.linkedin.com/jobs/view/123456&#10;https://boards.greenhouse.io/stripe/jobs/456"></textarea>`,
+    `<button class="btn" data-act="close">Close</button>
+     <button class="btn btn-primary" id="btn-add-bulk">Add</button>`
+  );
+
+  $("btn-add-bulk").addEventListener("click", () => {
+    addPastedLinks().catch((error) => toast(error.message, "err"));
+  });
+  $("bulk-urls").focus();
+}
+
+async function addPastedLinks() {
+  const urls = $("bulk-urls").value.split(/[\r\n,]+/);
+  const result = await api("/api/applications/bulk-urls", {
+    method: "POST",
+    body: JSON.stringify({ urls }),
+  });
+
+  if (result.failed.length) {
+    const reasons = result.failed
+      .map((f) => `<li>${escapeHtml(f.url || "(blank)")} — ${escapeHtml(f.reason)}</li>`)
+      .join("");
+    $("modal-body").innerHTML =
+      `<p>Added ${result.added}. These lines were not URLs:</p><ul>${reasons}</ul>`;
+  } else {
+    closeModal();
+  }
+
+  toast(`Added ${result.added} job(s)`, "ok");
   await refresh();
 }
 
@@ -556,13 +677,8 @@ document.addEventListener("click", async (event) => {
   }
 });
 
-$("btn-add-url").addEventListener("click", () => {
-  addByUrl().catch((error) => toast(error.message, "err"));
-});
-$("add-url").addEventListener("keydown", (event) => {
-  if (event.key !== "Enter") return;
-  addByUrl().catch((error) => toast(error.message, "err"));
-});
+$("btn-find").addEventListener("click", showFindDialog);
+$("btn-add-url").addEventListener("click", showAddLinksDialog);
 
 $("modal").addEventListener("click", (event) => {
   if (event.target === $("modal")) closeModal();

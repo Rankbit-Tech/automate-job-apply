@@ -194,6 +194,25 @@ a:hover { text-decoration: underline; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .muted { color: var(--muted); }
 
+/* ---------------------------------------------------------------- find jobs */
+
+.find-form { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.find-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.find-form .input { min-width: 220px; }
+
+/* Results can run long; keep the modal's footer reachable. */
+#find-results { max-height: 48vh; overflow-y: auto; margin-top: 10px; }
+.find-grid { width: 100%; }
+.find-grid td, .find-grid th { padding: 6px 8px; font-size: 13px; }
+.find-grid td:first-child { width: 28px; }
+
+.bulk-urls {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  resize: vertical;
+}
+
 /* ---------------------------------------------------------------- research */
 
 .research-agree    { color: var(--ok); }
