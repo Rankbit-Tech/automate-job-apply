@@ -10,8 +10,8 @@ per opening, instead of a keyword score.
 
 ## Build status
 
-**Phases 1, 2 and 3 (partial) are built, tested and live** (2026-08-10).
-`ruff` 0 · `mypy` 0 · `pytest` 257 passed.
+**Phases 1-4 and the sourcing layer are built, tested and live** (2026-08-10).
+`ruff` 0 · `mypy` 0 · `pytest` **356 passed**.
 
 | Item | State | Where |
 |---|---|---|
@@ -46,7 +46,28 @@ one, with the numbers in the commit message.
 * **`Status.NEEDS_REVIEW`** — deliberately not added. The grid now shows the disagreement
   inline (`⚠ research says none · 88%`), which is what the status was going to buy, without
   repository queries, API counts and a new filter chip.
-* **Sourcing layer** — planned in full at `docs/superpowers/plans/2026-08-10-sourcing-layer.md`.
+* **B1 measured ATS coverage, B3 tracker, B4 resume gap report** — still open.
+
+### Sourcing layer — built (2026-08-10)
+
+`jobpilot discover` reads public, unauthenticated Greenhouse, Lever and Ashby APIs. They
+return the **full job description inline**, so a posting is classified and researched with
+no browser at all — the browser is now needed only for the fill step.
+
+Verified live: **2,465 postings from 7 boards → 165 relevant.** With `--location India`,
+2,353 dropped on location and 8 remained, all `stretch`. The coverage line reports that
+rather than silently returning 8 rows, because a thin result and a broken filter look
+identical otherwise.
+
+`jobpilot add <url>` and the dashboard paste box are the answer to LinkedIn/Indeed/Naukri.
+**JobPilot never signs in to a job board and never scrapes one** — their user agreements
+name headless browsers, and the account at risk is the user's own. Most board Apply buttons
+redirect to the employer's Greenhouse or Lever anyway, so a pasted link usually reaches the
+full pipeline legitimately.
+
+Not built, for a checked reason: **Zoho Recruit has no public cross-tenant job API** — its
+endpoints are OAuth-scoped to your own org. That is why the Indian-ATS discovery path does
+not exist, and why the source pool skews to US/EU employers.
 
 ### What D1 shipped
 
