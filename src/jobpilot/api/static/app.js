@@ -65,6 +65,31 @@ function describeError(payload) {
   return JSON.stringify(detail);
 }
 
+/* ------------------------------------------------------------- freshness */
+
+/**
+ * Routes this page needs from the server.
+ *
+ * Static files are read from disk on every request, but FastAPI's routes are fixed when
+ * the process starts. Edit the code while `jobpilot serve` is running and you get new
+ * buttons talking to an old API — which surfaces as a bare "404 Not Found" that explains
+ * nothing. Asking the server's own OpenAPI spec what it has needs no version numbers to
+ * keep in sync and cannot drift.
+ */
+const REQUIRED_ROUTES = ["/api/discover", "/api/applications/bulk-urls"];
+
+let staleServer = false;
+
+async function checkServerFreshness() {
+  try {
+    const spec = await api("/openapi.json");
+    const have = new Set(Object.keys(spec?.paths || {}));
+    staleServer = REQUIRED_ROUTES.some((route) => !have.has(route));
+  } catch {
+    staleServer = false; // could not tell — better silent than crying wolf
+  }
+}
+
 /* ---------------------------------------------------------------- render */
 
 function escapeHtml(value) {
@@ -209,6 +234,13 @@ function renderHeader() {
     : '<strong>No profile yet</strong>Open “Profile & files” to add your details';
 
   const warnings = [];
+  if (staleServer) {
+    warnings.push(
+      "This page is newer than the server running it, so <strong>Find jobs</strong> and " +
+        "<strong>+ Add links</strong> will fail with <code>404 Not Found</code>. " +
+        "Stop <code>jobpilot serve</code> and start it again."
+    );
+  }
   if (!summary.profile_configured) {
     warnings.push(
       'Your details are not set up yet — open <strong>Profile &amp; files</strong> to add them. ' +
@@ -714,8 +746,14 @@ $("btn-run").addEventListener("click", async () => {
 });
 
 $("btn-stop").addEventListener("click", async () => {
-  await api("/api/run/stop", { method: "POST" }).catch(() => {});
-  toast("Run cancelled.");
+  // Reporting "Run cancelled." after a failed request tells the user the opposite of
+  // what happened, which matters when the thing still running fills forms.
+  try {
+    await api("/api/run/stop", { method: "POST" });
+    toast("Run cancelled.", "ok");
+  } catch (error) {
+    toast(error.message, "err");
+  }
   await refresh();
 });
 
@@ -731,4 +769,6 @@ $("search").addEventListener("input", (event) => {
 /* Shared with profile.js, which owns the setup panel. */
 window.JP = { api, toast, openModal, closeModal, escapeHtml, refresh, openSetup: () => {} };
 
-refresh().catch((error) => toast(error.message, "err"));
+checkServerFreshness()
+  .then(() => refresh())
+  .catch((error) => toast(error.message, "err"));
