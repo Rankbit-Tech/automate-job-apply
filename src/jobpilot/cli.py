@@ -7,12 +7,14 @@ behind the dashboard's confirm dialog.
 from __future__ import annotations
 
 import asyncio
+import json
 import shutil
 import sys
 import threading
 import webbrowser
 from pathlib import Path
 
+import httpx
 import typer
 from rich.console import Console
 from rich.table import Table
@@ -39,6 +41,11 @@ from jobpilot.matching.classifier import RoleClassifier
 from jobpilot.models import Application, Status
 from jobpilot.pipeline.runner import PipelineRunner
 from jobpilot.research.factory import build_llm
+from jobpilot.sourcing.boards import BoardsError, load_boards
+from jobpilot.sourcing.discover import DiscoveryReport
+from jobpilot.sourcing.discover import discover as run_discovery
+from jobpilot.sourcing.export import to_company_inputs, write_workbook
+from jobpilot.sourcing.registry import SOURCE_NAMES, build_sources
 from jobpilot.store.repository import META_EXCEL_SHEET, ApplicationRepository
 
 app = typer.Typer(
@@ -382,6 +389,104 @@ def evaluate(
         console.print(
             "[yellow]This dataset contains synthetic samples. "
             "Do not quote these numbers — label real postings first.[/yellow]"
+        )
+
+
+@app.command()
+def discover(
+    boards: Path = typer.Option(None, "--boards", "-b", help="Board list YAML"),
+    location: str = typer.Option("", "--location", "-l", help="e.g. India, Bengaluru"),
+    sources: str = typer.Option("", "--sources", help="Comma-separated; default all"),
+    out: Path = typer.Option(None, "--out", "-o", help="Workbook to write"),
+    import_rows: bool = typer.Option(False, "--import", help="Load straight into the database"),
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output"),
+) -> None:
+    """Find live openings for your role across public ATS job boards.
+
+    Reads only public, unauthenticated endpoints. It never signs in to a job board and never
+    scrapes one — paste those links with `jobpilot add` instead.
+    """
+    settings = load_settings()
+    board_path = boards or settings.root / "config" / "boards.yaml"
+
+    try:
+        board_map = load_boards(board_path)
+    except (FileNotFoundError, BoardsError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    names = [n.strip() for n in sources.split(",") if n.strip()] or list(SOURCE_NAMES)
+
+    async def _go() -> DiscoveryReport:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+            built = build_sources(names, client)
+            return await run_discovery(
+                built,
+                board_map,
+                classifier=RoleClassifier(settings.matching),
+                location=location,
+            )
+
+    try:
+        report = asyncio.run(_go())
+    except ValueError as exc:  # an unknown source name
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        typer.echo(
+            json.dumps(
+                {
+                    "fetched": report.fetched,
+                    "boards_ok": report.boards_ok,
+                    "boards_failed": report.boards_failed,
+                    "postings": [
+                        {
+                            "company": s.posting.company,
+                            "title": s.posting.title,
+                            "url": s.posting.url,
+                            "location": s.posting.location,
+                            "fit": str(s.fit),
+                            "score": s.score,
+                        }
+                        for s in report.scored
+                    ],
+                },
+                indent=2,
+            )
+        )
+        return
+
+    console.print(report.summary())
+    for label, reason in report.boards_failed.items():
+        console.print(f"[yellow]  {label}: {reason}[/yellow]")
+
+    table = Table(title=f"{len(report.scored)} openings")
+    table.add_column("Company")
+    table.add_column("Role")
+    table.add_column("Location")
+    table.add_column("Fit")
+    for item in report.scored[:50]:
+        table.add_row(
+            item.posting.company, item.posting.title, item.posting.location, str(item.fit)
+        )
+    console.print(table)
+
+    target = out or settings.excel_path
+    write_workbook(report.scored, target)
+    console.print(f"[green]Wrote[/green] {target}")
+
+    if import_rows:
+        _, repo = _bootstrap()
+        for row in to_company_inputs(report.scored):
+            repo.upsert_from_input(row)
+        console.print(f"[green]Imported {len(report.scored)} rows[/green]")
+
+    if not report.scored and location:
+        console.print(
+            f"[yellow]Nothing matched {location!r}. These boards skew to US/EU companies — "
+            f"only 4 of Stripe's 553 live postings are in India. Add more board tokens to "
+            f"{board_path}, or drop --location to see what is there.[/yellow]"
         )
 
 
