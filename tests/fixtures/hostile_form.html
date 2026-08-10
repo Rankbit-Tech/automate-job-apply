@@ -1,0 +1,135 @@
+<!doctype html>
+<!-- Every failure mode seen on the real 94-company run, in one page:
+     * a hidden duplicate of the form that appears first in the DOM
+     * React-style inputs that ignore a plain value assignment
+     * a styled checkbox whose real <input> is invisible
+     * a submit control that is a plain <button> with no type=submit
+     * a decoy job-alert form and a decoy search box
+     * an invisible reCAPTCHA v3 badge, which must NOT count as a blocker -->
+<html lang="en">
+<head><meta charset="utf-8" /><title>Careers — Senior SOC Analyst</title></head>
+<body>
+  <!-- Decoy 1: site search -->
+  <form id="site-search" action="/search">
+    <label for="q">Search jobs</label>
+    <input id="q" name="q" type="text" placeholder="Keyword" />
+    <button type="submit">Search</button>
+  </form>
+
+  <!-- Decoy 2: job alert signup — must never be treated as an application -->
+  <form id="job-alert" action="/alerts">
+    <label for="alert-email">Enter Email Address</label>
+    <input id="alert-email" name="alert_email" type="email" required />
+    <label for="alert-freq">Select how often (in days) to receive an alert:</label>
+    <select id="alert-freq" name="freq" required>
+      <option value="">--</option><option value="7">Weekly</option>
+    </select>
+    <label><input type="checkbox" name="alert_consent" required /> consent agreement</label>
+    <button type="submit">Subscribe</button>
+  </form>
+
+  <!-- A hidden duplicate of the real form. Filling this one does nothing. -->
+  <div style="display:none">
+    <form id="application-mobile">
+      <input name="first_name" type="text" />
+      <input name="last_name" type="text" />
+      <input name="email" type="email" />
+      <input name="phone" type="tel" />
+      <input name="resume" type="file" />
+    </form>
+  </div>
+
+  <!-- The real application form -->
+  <form id="application-desktop" action="/apply" method="post">
+    <label for="d-fn">First Name*</label>
+    <input id="d-fn" name="first_name" type="text" required />
+
+    <label for="d-ln">Last Name*</label>
+    <input id="d-ln" name="last_name" type="text" required />
+
+    <label for="d-em">Email*</label>
+    <input id="d-em" name="email" type="email" required />
+
+    <label for="d-ph">Phone*</label>
+    <input id="d-ph" name="phone" type="tel" required />
+
+    <label for="d-loc">Current location*</label>
+    <input id="d-loc" name="current_location" type="text" required />
+
+    <label for="d-cv">Resume*</label>
+    <input id="d-cv" name="resume" type="file" required style="opacity:0;position:absolute" />
+
+    <label for="d-np">Notice period*</label>
+    <select id="d-np" name="notice_period" required>
+      <option value="">Select...</option>
+      <option value="imm">Immediate</option>
+      <option value="30">30 days</option>
+      <option value="90">3 months</option>
+    </select>
+
+    <label for="d-cc">Current Company*</label>
+    <input id="d-cc" name="current_company" type="text" required />
+
+    <!-- Unlabelled dropdown: only the options say what it wants -->
+    <label for="d-country">Select...</label>
+    <select id="d-country" name="q_47" required>
+      <option value="">Select...</option>
+      <option value="in">India</option>
+      <option value="us">United States</option>
+      <option value="uk">United Kingdom</option>
+    </select>
+
+    <!-- GDPR consent as a dropdown, not a checkbox -->
+    <label for="d-gdpr">GDPR*</label>
+    <select id="d-gdpr" name="gdpr" required>
+      <option value="">Select...</option>
+      <option value="y">I agree to the processing of my personal data</option>
+      <option value="n">I do not agree</option>
+    </select>
+
+    <label for="d-why">Why Acme Security specifically?*</label>
+    <textarea id="d-why" name="q_why" rows="3" required></textarea>
+
+    <label for="d-interest">What specifically about this role interests you?*</label>
+    <textarea id="d-interest" name="q_interest" rows="3" required></textarea>
+
+    <!-- Styled checkbox: the real input is invisible, the label is what a human clicks -->
+    <label class="pretty" for="d-consent">I agree to the privacy policy</label>
+    <input id="d-consent" name="consent" type="checkbox" required
+           style="position:absolute;opacity:0;width:1px;height:1px" />
+
+    <!-- No type=submit, no id we could have guessed -->
+    <button class="c-btn c-btn--primary">Submit application</button>
+    <button class="c-btn c-btn--ghost" type="button">Cancel</button>
+  </form>
+
+  <!-- Invisible reCAPTCHA v3: scores in the background, asks the user for nothing -->
+  <div class="g-recaptcha" data-size="invisible" data-sitekey="fake-key"></div>
+  <iframe title="reCAPTCHA" src="https://example.invalid/recaptcha/api2/bframe?fake"
+          style="width:0;height:0;border:0;visibility:hidden"></iframe>
+
+  <p id="done" hidden>Thank you — your application has been received.</p>
+
+  <script>
+    // Make the real inputs behave like React-controlled components: a plain
+    // `el.value = x` is reverted unless the native setter + input event are used.
+    const controlled = ['d-fn', 'd-ln', 'd-em', 'd-ph', 'd-loc', 'd-cc'];
+    const state = {};
+    for (const id of controlled) {
+      const el = document.getElementById(id);
+      state[id] = '';
+      el.addEventListener('input', () => { state[id] = el.value; });
+      Object.defineProperty(el, '__committed', { get: () => state[id] });
+    }
+
+    window.__submitted = false;
+    document.getElementById('application-desktop').addEventListener('submit', (event) => {
+      event.preventDefault();
+      window.__submitted = true;
+      document.getElementById('done').hidden = false;
+    });
+    document.getElementById('job-alert').addEventListener('submit', (e) => e.preventDefault());
+    document.getElementById('site-search').addEventListener('submit', (e) => e.preventDefault());
+  </script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+# Copy to config/candidate.yaml and fill in. This file is gitignored.
+# Every value here is typed into application forms verbatim — check it carefully.
+
+first_name: "Jay"
+last_name: "Rathod"
+email: "jay@example.com"
+phone: "+91 90000 00000"          # include country code; some ATS split this automatically
+current_location: "Ahmedabad, Gujarat, India"
+
+experience_years: 2               # whole years
+experience_months: 4              # additional months (0-11)
+
+current_salary: "4.8 LPA"         # free text — forms vary wildly
+expected_salary: "8 LPA"
+notice_period: "30 days"
+
+linkedin_url: "https://www.linkedin.com/in/your-handle"   # optional, set to null to skip
+github_url: null                                          # optional
+portfolio_url: null                                       # optional
+
+# Optional free-text blocks used when a form asks for them.
+cover_letter: |
+  I am a security analyst focused on SOC operations, DFIR and VAPT. I have hands-on
+  experience with SIEM/SOAR tooling, alert triage, incident response and vulnerability
+  assessment, and I am looking for a role where I can deepen that work.
+
+# Answers to screening questions.
+#
+# Keys are matched case-insensitively as substrings of the question text, so
+# "notice period" answers "What is your notice period (in days)?".
+#
+# {company}, {role} and {location} are substituted in BOTH the key and the answer.
+# That is what makes the "why us" essay boxes answerable: the key "why {company}"
+# matches the question "Why SentinelOne specifically?", and your answer comes out
+# naming SentinelOne. The words stay yours — nothing is invented for you.
+screening_answers:
+  "willing to relocate": "Yes"
+  "notice period": "30 days"
+  "authorized to work": "Yes"
+  "require sponsorship": "No"
+  "how did you hear": "Company careers page"
+  "why {company}": >-
+    {company} runs the kind of detection and response work I want to grow in. I follow
+    the security space closely and would bring hands-on SOC triage, DFIR and VAPT
+    experience to the team from day one.
+  "what specifically about this role": >-
+    The {role} work is exactly where my experience sits — alert triage, incident
+    response and vulnerability assessment — and it is the area I want to deepen.
+  "why do you want": "I want to grow as a security analyst in a team with mature detection and response practices."

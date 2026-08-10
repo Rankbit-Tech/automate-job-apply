@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>JobPilot — confirm before submit</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">JP</span>
+      <div>
+        <h1>JobPilot</h1>
+        <p class="tagline">Forms are filled automatically. Nothing is submitted until you click.</p>
+      </div>
+    </div>
+    <div class="candidate" id="candidate"></div>
+  </header>
+
+  <div id="warnings" class="warnings" hidden></div>
+
+  <section class="toolbar">
+    <div class="toolbar-group">
+      <button id="btn-setup" class="btn">Profile &amp; files</button>
+      <button id="btn-import" class="btn">Import Excel</button>
+      <button id="btn-run" class="btn btn-primary">Run pipeline</button>
+      <select id="run-scope" class="select" title="Which rows to process">
+        <option value="pending">Pending &amp; failed rows</option>
+        <option value="all">All rows (except submitted)</option>
+      </select>
+      <button id="btn-stop" class="btn btn-quiet" hidden>Stop run</button>
+    </div>
+    <div class="toolbar-group">
+      <input id="search" class="input" type="search" placeholder="Filter by company or role…" />
+      <button id="btn-export" class="btn btn-quiet">Export .xlsx</button>
+      <button id="btn-refresh" class="btn btn-quiet" title="Refresh now">↻</button>
+    </div>
+  </section>
+
+  <section class="chips" id="chips"></section>
+
+  <section class="batch-bar" id="batch-bar" hidden>
+    <span id="batch-label"></span>
+    <button id="btn-confirm-all" class="btn btn-danger">Confirm All Ready</button>
+  </section>
+
+  <main>
+    <table class="grid" id="grid">
+      <thead>
+        <tr>
+          <th class="col-company">Company</th>
+          <th class="col-role">Role Found</th>
+          <th class="col-fit">Fit</th>
+          <th class="col-status">Status</th>
+          <th class="col-shot">Screenshot</th>
+          <th class="col-action">Action</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="empty" class="empty" hidden>
+      No rows yet — upload your company list under <strong>Profile &amp; files</strong>.
+    </p>
+  </main>
+
+  <div class="modal" id="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <header class="modal-head">
+        <h2 id="modal-title"></h2>
+        <button class="icon-btn" id="modal-close" aria-label="Close">✕</button>
+      </header>
+      <div class="modal-body" id="modal-body"></div>
+      <footer class="modal-foot" id="modal-foot"></footer>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+
+  <script src="/static/app.js"></script>
+  <script src="/static/profile.js"></script>
+</body>
+</html>

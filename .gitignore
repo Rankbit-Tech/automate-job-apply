@@ -1,0 +1,23 @@
+# Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# Local, private data — never commit a resume, a real profile, or run artifacts
+data/input/*
+!data/input/.gitkeep
+data/artifacts/
+data/logs/
+data/jobpilot.db
+data/jobpilot.db-*
+config/candidate.yaml
+config/settings.yaml
+.env
+
+# Playwright
+playwright-report/
+test-results/

@@ -1,0 +1,400 @@
+"""Command line entry points.
+
+Deliberately absent: any command that submits an application. Submission exists only
+behind the dashboard's confirm dialog.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import shutil
+import sys
+import threading
+import webbrowser
+from pathlib import Path
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from jobpilot.config import Settings, load_candidate, load_candidate_if_present, load_settings
+from jobpilot.eval.dataset import DatasetError, load_dataset
+from jobpilot.eval.harness import (
+    KeywordStrategy,
+    ResearchStrategy,
+    StrategyResult,
+    run_strategy,
+)
+from jobpilot.eval.report import render_markdown
+from jobpilot.io_.excel import (
+    ExcelFormatError,
+    create_template,
+    export_status,
+    list_sheets,
+    pick_sheet,
+    read_companies,
+)
+from jobpilot.logging_setup import setup_logging
+from jobpilot.matching.classifier import RoleClassifier
+from jobpilot.models import Application, Status
+from jobpilot.pipeline.runner import PipelineRunner
+from jobpilot.research.factory import build_llm
+from jobpilot.store.repository import META_EXCEL_SHEET, ApplicationRepository
+
+app = typer.Typer(
+    name="jobpilot",
+    help="Research and fill job applications. Submitting is always a human click.",
+    no_args_is_help=True,
+    add_completion=False,
+)
+console = Console()
+
+
+def _bootstrap(headed: bool = False) -> tuple[Settings, ApplicationRepository]:
+    settings = load_settings()
+    if headed:
+        settings.browser.headless = False
+    settings.ensure_dirs()
+    setup_logging(settings.artifacts_dir.parent / "logs")
+    repo = ApplicationRepository(settings.db_path)
+    repo.recover_interrupted()
+    return settings, repo
+
+
+@app.command()
+def init() -> None:
+    """Create config files, folders and a starter workbook."""
+    settings = load_settings()
+    settings.ensure_dirs()
+
+    for example, target in (
+        ("config/candidate.example.yaml", settings.candidate_path),
+        ("config/settings.example.yaml", settings.root / "config" / "settings.yaml"),
+    ):
+        source = settings.root / example
+        if target.exists():
+            console.print(f"[dim]exists[/dim]  {target}")
+        elif source.exists():
+            shutil.copyfile(source, target)
+            console.print(f"[green]created[/green] {target}")
+        else:
+            console.print(
+                f"[yellow]missing[/yellow] {source} — copy it from the repository "
+                f"to {target} before running."
+            )
+
+    if settings.excel_path.exists():
+        console.print(f"[dim]exists[/dim]  {settings.excel_path}")
+    else:
+        create_template(settings.excel_path)
+        console.print(f"[green]created[/green] {settings.excel_path}")
+
+    console.print(
+        "\nNext:\n"
+        f"  1. Fill in [bold]{settings.candidate_path}[/bold]\n"
+        f"  2. Put your resume at [bold]{settings.resume_path}[/bold]\n"
+        f"  3. List companies in [bold]{settings.excel_path}[/bold]\n"
+        "  4. [bold]jobpilot serve[/bold] and work from the dashboard"
+    )
+
+
+@app.command("import")
+def import_companies(
+    excel: Path = typer.Option(None, "--excel", "-e", help="Override the workbook path"),
+    sheet: str = typer.Option(None, "--sheet", "-s", help="Which sheet to read"),
+) -> None:
+    """Load companies from the Excel workbook into the local database."""
+    settings, repo = _bootstrap()
+    path = excel or settings.excel_path
+    try:
+        summaries = list_sheets(path)
+        companies = read_companies(path, sheet)
+    except (FileNotFoundError, ExcelFormatError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    for item in companies:
+        repo.upsert_from_input(item)
+
+    best = pick_sheet(summaries)
+    used = sheet or (best.name if best else "")
+    if used:
+        repo.set_meta(META_EXCEL_SHEET, used)
+    console.print(f"[green]Imported {len(companies)} companies[/green] from {path} [{used}]")
+    others = [s for s in summaries if s.name != used and s.usable]
+    if others:
+        console.print(
+            "Other sheets: "
+            + ", ".join(s.describe() for s in others)
+            + "\nUse [bold]--sheet \"<name>\"[/bold] to import a different one."
+        )
+
+
+@app.command()
+def run(
+    scope: str = typer.Option("pending", "--scope", help="pending | all"),
+    headed: bool = typer.Option(False, "--headed", help="Watch the browser work"),
+    limit: int = typer.Option(0, "--limit", help="Process at most N companies"),
+) -> None:
+    """Research and fill applications. Stops before every Submit button."""
+    settings, repo = _bootstrap(headed)
+    try:
+        profile = load_candidate(settings)
+    except FileNotFoundError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    targets = _select(repo, scope)
+    if limit > 0:
+        targets = targets[:limit]
+    if not targets:
+        console.print("[yellow]Nothing to process.[/yellow]")
+        return
+
+    console.print(f"Processing [bold]{len(targets)}[/bold] companies…")
+    runner = PipelineRunner(settings, profile, repo, llm=build_llm(settings.research))
+    summary = asyncio.run(runner.run(targets))
+
+    console.print(
+        f"\n[green]{summary.ready}[/green] ready to submit · "
+        f"[magenta]{summary.email}[/magenta] email · "
+        f"[yellow]{summary.manual}[/yellow] manual · "
+        f"[dim]{summary.no_match}[/dim] no match · "
+        f"[red]{summary.errors}[/red] errors"
+    )
+    console.print("Open the dashboard to review and confirm: [bold]jobpilot serve[/bold]")
+
+
+@app.command()
+def status() -> None:
+    """Print the current status table."""
+    _, repo = _bootstrap()
+    rows = repo.list_all()
+    if not rows:
+        console.print("[yellow]No rows yet — run `jobpilot import` first.[/yellow]")
+        return
+
+    table = Table(show_lines=False, header_style="bold")
+    for column in ("Company", "Role", "Fit", "Status", "Note"):
+        table.add_column(column, overflow="fold")
+    for row in rows:
+        table.add_row(
+            row.company,
+            row.role_title or "—",
+            row.fit.value,
+            row.status_label(),
+            (row.error_message or "")[:60],
+        )
+    console.print(table)
+
+
+@app.command()
+def export(
+    out: Path = typer.Option(Path("data/artifacts/applications-status.xlsx"), "--out", "-o"),
+) -> None:
+    """Write the status table to .xlsx or .csv."""
+    settings, repo = _bootstrap()
+    target = settings.resolve(out)
+    export_status(repo.list_all(), target)
+    console.print(f"[green]Wrote[/green] {target}")
+
+
+@app.command()
+def serve(
+    host: str = typer.Option(None, "--host"),
+    port: int = typer.Option(None, "--port"),
+    headed: bool = typer.Option(False, "--headed", help="Show the browser during runs"),
+) -> None:
+    """Start the dashboard — the only place applications can be submitted."""
+    settings, _ = _bootstrap(headed)
+    _serve(settings, host, port, open_browser=False)
+
+
+@app.command()
+def start(
+    host: str = typer.Option(None, "--host"),
+    port: int = typer.Option(None, "--port"),
+    headed: bool = typer.Option(False, "--headed", help="Watch the browser work"),
+    no_run: bool = typer.Option(False, "--no-run", help="Skip research/fill, just open the UI"),
+    open_browser: bool = typer.Option(True, "--open/--no-open", help="Open the dashboard"),
+) -> None:
+    """Import, fill every pending application, then open the dashboard. One command."""
+    _use_subprocess_capable_loop()
+    settings, repo = _bootstrap(headed)
+
+    profile = load_candidate_if_present(settings)
+    if profile is None:
+        console.print(
+            "[yellow]No profile yet.[/yellow] Opening the dashboard — add your details "
+            "under [bold]Profile & files[/bold], then press Run pipeline."
+        )
+        _serve(settings, host, port, open_browser, autorun=False)
+        return
+
+    if not settings.resume_path.exists():
+        console.print(
+            f"[yellow]No resume at {settings.resume_path}[/yellow] — upload one under "
+            "Profile & files, or forms go out without a CV."
+        )
+    if profile.email.endswith("example.com"):
+        console.print(
+            "[yellow]Your profile still holds the example email — fix it under "
+            "Profile & files before confirming anything.[/yellow]"
+        )
+
+    if settings.excel_path.exists():
+        try:
+            remembered = repo.get_meta(META_EXCEL_SHEET) or None
+            companies = read_companies(settings.excel_path, remembered)
+            for item in companies:
+                repo.upsert_from_input(item)
+            console.print(f"Imported [bold]{len(companies)}[/bold] companies")
+        except (FileNotFoundError, ExcelFormatError) as exc:
+            console.print(f"[yellow]Could not read the workbook:[/yellow] {exc}")
+    else:
+        console.print(
+            f"[yellow]No workbook at {settings.excel_path}[/yellow] — "
+            "run `jobpilot init` for a template."
+        )
+
+    targets = _select(repo, "pending")
+    if no_run:
+        console.print("[dim]Skipping the research/fill pass (--no-run).[/dim]")
+    elif targets:
+        console.print(
+            f"Filling [bold]{len(targets)}[/bold] applications in the background "
+            "(nothing is submitted) — the dashboard updates as they finish."
+        )
+
+    # Serve first, fill second: crawling 90 careers pages takes minutes, and watching a
+    # console while the browser stays shut is the wrong way round.
+    _serve(settings, host, port, open_browser, autorun=not no_run)
+
+
+def _serve(
+    settings: Settings,
+    host: str | None,
+    port: int | None,
+    open_browser: bool,
+    autorun: bool = False,
+) -> None:
+    import uvicorn
+
+    from jobpilot.api.app import create_app
+
+    _use_subprocess_capable_loop()
+    # Keep settings in step with the overrides so the app logs the address it is on.
+    settings.server.host = host or settings.server.host
+    settings.server.port = port or settings.server.port
+    url = f"http://{settings.server.host}:{settings.server.port}"
+
+    if open_browser:
+        threading.Timer(1.5, webbrowser.open, args=(url,)).start()
+
+    console.print(f"\nReview and confirm at [bold]{url}[/bold]  (Ctrl+C to stop)")
+    uvicorn.run(
+        create_app(settings, autorun=autorun),
+        host=settings.server.host,
+        port=settings.server.port,
+        log_level="warning",
+    )
+
+
+def _use_subprocess_capable_loop() -> None:
+    """Playwright drives browsers through subprocesses, which Windows' selector event
+    loop cannot spawn."""
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+
+
+@app.command()
+def reset(
+    yes: bool = typer.Option(False, "--yes", help="Skip the confirmation prompt"),
+) -> None:
+    """Clear the local database. Applications already sent to employers are unaffected."""
+    _, repo = _bootstrap()
+    if not yes and not typer.confirm("Delete all local rows and history?"):
+        raise typer.Abort
+    repo.delete_all()
+    console.print("[green]Local database cleared.[/green]")
+
+
+@app.command("eval")
+def evaluate(
+    dataset: Path = typer.Option(None, "--dataset", "-d", help="Labelled postings YAML"),
+    research: bool = typer.Option(True, "--research/--no-research", help="Also score the agent"),
+    out: Path = typer.Option(None, "--out", "-o", help="Write the markdown report to a file"),
+) -> None:
+    """Score the keyword classifier — and the research agent — on a labelled set.
+
+    Nothing here touches the pipeline or the database. It exists so any claim about how
+    well JobPilot classifies roles can be checked instead of believed.
+    """
+    settings = load_settings()
+    path = dataset or settings.root / "data" / "eval" / "samples.yaml"
+
+    try:
+        samples = load_dataset(path)
+    except (FileNotFoundError, DatasetError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    async def _score_all() -> list[StrategyResult]:
+        results = [
+            await run_strategy(KeywordStrategy(RoleClassifier(settings.matching)), samples),
+        ]
+        if not research:
+            return results
+
+        profile = load_candidate_if_present(settings)
+        llm = build_llm(settings.research)
+        if profile is None:
+            console.print("[yellow]Research strategy skipped: no candidate profile.[/yellow]")
+        elif llm is None:
+            console.print(
+                f"[yellow]Research strategy skipped: no model available "
+                f"(set {settings.research.api_key_env}).[/yellow]"
+            )
+        else:
+            results.append(
+                await run_strategy(
+                    ResearchStrategy(
+                        llm,
+                        profile,
+                        max_questions=settings.research.max_questions,
+                        min_support=settings.research.min_support,
+                    ),
+                    samples,
+                )
+            )
+        return results
+
+    results = asyncio.run(_score_all())
+    markdown = render_markdown(results, dataset=str(path))
+    typer.echo(markdown)
+
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(markdown, encoding="utf-8")
+        console.print(f"[green]Wrote[/green] {out}")
+
+    if any("SYNTHETIC" in (s.note or "") for s in samples):
+        console.print(
+            "[yellow]This dataset contains synthetic samples. "
+            "Do not quote these numbers — label real postings first.[/yellow]"
+        )
+
+
+def _select(repo: ApplicationRepository, scope: str) -> list[Application]:
+    rows = repo.list_all()
+    if scope == "all":
+        return [r for r in rows if r.status is not Status.SUBMITTED]
+    return [r for r in rows if r.status in {Status.PENDING, Status.ERROR}]
+
+
+def main() -> None:
+    app()
+
+
+if __name__ == "__main__":
+    main()

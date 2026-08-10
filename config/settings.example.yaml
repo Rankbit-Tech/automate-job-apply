@@ -1,0 +1,74 @@
+# Copy to config/settings.yaml to override defaults. All paths are relative to the project root.
+# Anything omitted falls back to the built-in default (see src/jobpilot/config.py).
+
+paths:
+  excel_input: "data/input/companies.xlsx"
+  resume: "data/input/resume.pdf"
+  database: "data/jobpilot.db"
+  artifacts: "data/artifacts" # screenshots, saved HTML, email drafts
+
+browser:
+  headless: true # set false to watch the run
+  slow_mo_ms: 0
+  nav_timeout_ms: 45000
+  action_timeout_ms: 15000
+  concurrency: 3 # companies processed in parallel
+  user_agent: null # null = Playwright default
+  locale: "en-IN"
+  timezone: "Asia/Kolkata"
+
+matching:
+  # Roles are scored against these. Edit freely — this is the single source of truth
+  # for "is this job relevant".
+  high_fit_keywords:
+    - soc
+    - dfir
+    - vapt
+    - siem
+    - soar
+    - security analyst
+    - incident response
+    - threat hunting
+    - cyber security
+    - cybersecurity
+    - information security
+    - infosec
+    - penetration test
+    - vulnerability assessment
+    - blue team
+    - security operations
+  stretch_keywords:
+    - security engineer
+    - cloud security
+    - application security
+    - appsec
+    - grc
+    - iso 27001
+    - risk analyst
+    - network security
+    - it security
+    - malware
+    - forensics
+    - red team
+  # A role matching any of these is rejected outright, even if it matches above.
+  exclude_keywords:
+    - intern
+    - internship
+    - director
+    - principal
+    - head of
+    - vp
+    - vice president
+    - chief
+    - sales
+    - marketing
+    - physical security
+    - security guard
+  # Seniority guardrails for "high fit" (years of experience Jay has).
+  max_years_required: 5
+
+pipeline:
+  retries_per_company: 2
+  retry_backoff_seconds: 3
+  skip_already_submitted: true
+  max_jobs_per_company: 1 # apply to at most N roles per company

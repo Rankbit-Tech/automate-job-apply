@@ -1,0 +1,110 @@
+<!doctype html>
+<!-- A deliberately awkward application form: split names, a resume upload behind a
+     styled wrapper, a notice-period dropdown whose wording differs from the profile,
+     a consent box, a marketing box that must stay unticked, and demographics we
+     refuse to guess. -->
+<html lang="en">
+<head><meta charset="utf-8" /><title>Careers — Security Analyst (SOC)</title></head>
+<body>
+  <h1>Apply: Security Analyst (SOC)</h1>
+
+  <form id="application_form" action="/apply" method="post">
+    <div class="field">
+      <label for="fn">First name *</label>
+      <input id="fn" name="first_name" type="text" required />
+    </div>
+
+    <div class="field">
+      <label for="ln">Last name *</label>
+      <input id="ln" name="last_name" type="text" required />
+    </div>
+
+    <div class="field">
+      <label for="em">Email address *</label>
+      <input id="em" name="email" type="email" required />
+    </div>
+
+    <div class="field">
+      <label for="ph">Mobile number *</label>
+      <input id="ph" name="phone" type="tel" required />
+    </div>
+
+    <div class="field">
+      <label for="cv">Upload your resume (PDF) *</label>
+      <input id="cv" name="resume" type="file" accept=".pdf" required />
+    </div>
+
+    <div class="field">
+      <label for="loc">Current location *</label>
+      <input id="loc" name="current_location" type="text" required />
+    </div>
+
+    <div class="field">
+      <label for="exp">Total experience (years) *</label>
+      <input id="exp" name="total_experience" type="number" min="0" required />
+    </div>
+
+    <div class="field">
+      <label for="np">Notice period *</label>
+      <select id="np" name="notice_period" required>
+        <option value="">-- Select --</option>
+        <option value="imm">Immediate joiner</option>
+        <option value="1m">1 month</option>
+        <option value="2m">2 months</option>
+        <option value="3m">3 months or more</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="ectc">Expected CTC</label>
+      <input id="ectc" name="expected_ctc" type="text" />
+    </div>
+
+    <div class="field">
+      <label for="li">LinkedIn profile</label>
+      <input id="li" name="linkedin_url" type="url" />
+    </div>
+
+    <div class="field">
+      <label for="cl">Why do you want to join us?</label>
+      <textarea id="cl" name="cover_letter" rows="4"></textarea>
+    </div>
+
+    <fieldset class="field">
+      <legend>Are you willing to relocate? *</legend>
+      <label><input type="radio" name="relocate" value="yes" required /> Yes</label>
+      <label><input type="radio" name="relocate" value="no" /> No</label>
+    </fieldset>
+
+    <div class="field">
+      <label for="gender">Gender</label>
+      <select id="gender" name="gender">
+        <option value="">Prefer not to say</option>
+        <option value="m">Male</option>
+        <option value="f">Female</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label><input type="checkbox" name="consent" required /> I agree to the privacy policy and consent to my data being processed.</label>
+    </div>
+
+    <div class="field">
+      <label><input type="checkbox" name="newsletter" /> Send me marketing updates about future roles.</label>
+    </div>
+
+    <button id="submit_app" type="submit">Submit application</button>
+  </form>
+
+  <p id="result" hidden>Thank you — your application has been received.</p>
+
+  <script>
+    window.__submitted = false;
+    document.getElementById('application_form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      window.__submitted = true;
+      document.getElementById('result').hidden = false;
+    });
+  </script>
+</body>
+</html>

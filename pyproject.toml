@@ -1,0 +1,77 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jobpilot"
+version = "1.0.0"
+description = "Human-gated job application pipeline: research + auto-fill, never auto-submit."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+dependencies = [
+    "playwright>=1.48",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "PyYAML>=6.0",
+    "openpyxl>=3.1",
+    "typer>=0.15",
+    "rich>=13.9",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+# The deep-research pass. Optional on purpose: without it JobPilot still finds roles,
+# classifies them by keyword, and fills forms.
+research = [
+    "google-genai>=1.0",
+]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "types-PyYAML",
+]
+
+[project.scripts]
+jobpilot = "jobpilot.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jobpilot"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4", "RET", "PTH", "ASYNC"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+# Embedded JavaScript and the field-rule regex table are less readable when wrapped.
+"src/jobpilot/browser/form_scan.py" = ["E501"]
+"src/jobpilot/browser/careers.py" = ["E501"]
+"src/jobpilot/browser/field_rules.py" = ["E501"]
+# Tests assert on real files from async bodies and keep assertions on one line.
+"tests/*" = ["E501", "ASYNC240"]
+
+[tool.mypy]
+python_version = "3.11"
+packages = ["jobpilot"]
+mypy_path = "src"
+strict_optional = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+disallow_untyped_defs = true
+ignore_missing_imports = true

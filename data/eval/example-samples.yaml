@@ -1,0 +1,156 @@
+# ---------------------------------------------------------------------------------------
+# EXAMPLE DATASET — SYNTHETIC. DO NOT QUOTE ANY NUMBER MEASURED ON THIS FILE.
+#
+# These postings were written by hand to exercise the harness, not collected from real
+# employers. A score measured here tells you the plumbing works and nothing else.
+#
+# To produce a number you can defend:
+#
+#   1. cp data/eval/example-samples.yaml data/eval/samples.yaml
+#   2. Delete every sample below.
+#   3. Paste in 30-50 REAL postings you have actually read. Keep `source_url`.
+#   4. Label each one yourself, before you look at what the classifier says.
+#      The label is "should I, with my experience, spend time applying?" — not
+#      "does this contain security words".
+#   5. jobpilot eval
+#
+# Label meanings:
+#   high    — clearly worth applying; matches your level and your specialism
+#   stretch — worth applying, but a reach: over/under-levelled, or adjacent specialism
+#   none    — not worth your time
+#
+# Labelling before you see the prediction is the whole point. Labels adjusted afterwards
+# measure your agreement with the classifier, which is not the same thing at all.
+# ---------------------------------------------------------------------------------------
+
+samples:
+  - id: example-soc-analyst-l1
+    company: Example Cyber
+    role_title: SOC Analyst
+    label: high
+    note: SYNTHETIC
+    description: |
+      Join our 24x7 security operations centre. You will monitor SIEM alerts, perform
+      first-line triage, and escalate confirmed incidents to the response team. Two years
+      of experience with a SIEM platform is expected.
+
+  - id: example-incident-response
+    company: Example Cyber
+    role_title: Incident Response Analyst
+    label: high
+    note: SYNTHETIC
+    description: |
+      Investigate security incidents end to end, from detection through containment to
+      the post-incident report. Hands-on DFIR experience with endpoint forensics tooling
+      and 2-4 years in a blue team role.
+
+  - id: example-threat-detection
+    company: Example Detect
+    role_title: Threat Detection Analyst
+    label: high
+    note: SYNTHETIC
+    description: |
+      Write and tune detection rules, hunt for threats across endpoint and network
+      telemetry, and reduce alert fatigue in our SOC. Minimum two years of security
+      operations experience.
+
+  - id: example-vapt-analyst
+    company: Example Assurance
+    role_title: Vulnerability Assessment Analyst
+    label: high
+    note: SYNTHETIC
+    description: |
+      Run VAPT engagements against internal applications and infrastructure, triage
+      scanner output, and write remediation guidance developers can act on. Three years
+      of vulnerability assessment experience.
+
+  - id: example-security-engineer
+    company: Example Platform
+    role_title: Security Engineer
+    label: stretch
+    note: SYNTHETIC
+    description: |
+      Build and operate the security tooling our engineering teams depend on. Strong
+      Python, infrastructure-as-code, and four to six years of hands-on security
+      engineering.
+
+  - id: example-cloud-security
+    company: Example Cloud
+    role_title: Cloud Security Analyst
+    label: stretch
+    note: SYNTHETIC
+    description: |
+      Own posture management across our AWS estate, review IAM policies, and respond to
+      cloud-native alerts. Five or more years of cloud security experience required.
+
+  - id: example-senior-soc
+    company: Example Cyber
+    role_title: Senior SOC Analyst
+    label: stretch
+    note: SYNTHETIC
+    description: |
+      Lead shift handovers, mentor L1 analysts, and own escalations for the security
+      operations centre. Six years of SOC experience, with at least two at L3.
+
+  - id: example-grc-analyst
+    company: Example Trust
+    role_title: Information Security Analyst - GRC
+    label: stretch
+    note: SYNTHETIC
+    description: |
+      Maintain our ISO 27001 control set, run internal audits, and answer customer
+      security questionnaires. Two to four years in an information security role.
+
+  - id: example-devops
+    company: Example Platform
+    role_title: DevOps Engineer
+    label: none
+    note: SYNTHETIC
+    description: |
+      Own our Kubernetes estate, the CI pipelines, and the Terraform modules we ship.
+      Four years of platform engineering experience.
+
+  - id: example-frontend
+    company: Example Apps
+    role_title: Frontend Developer
+    label: none
+    note: SYNTHETIC
+    description: |
+      Build accessible React interfaces for our customer portal. Three years of
+      TypeScript and a good eye for design systems.
+
+  - id: example-security-director
+    company: Example Holdings
+    role_title: Director of Information Security
+    label: none
+    note: SYNTHETIC
+    description: |
+      Own the security strategy for the group, manage a team of fifteen, and report to
+      the board. Twelve years of experience including five in leadership.
+
+  - id: example-guard
+    company: Example Facilities
+    role_title: Physical Security Guard
+    label: none
+    note: SYNTHETIC
+    description: |
+      Patrol the campus, operate the access control desk, and log visitor movements.
+      Prior experience in physical security preferred.
+
+  - id: example-security-sales
+    company: Example Cyber
+    role_title: Cyber Security Sales Executive
+    label: none
+    note: SYNTHETIC
+    description: |
+      Sell our managed detection and response product to mid-market banks. You will own
+      a quota and a pipeline. Cyber security domain knowledge is a plus.
+
+  - id: example-soc-intern
+    company: Example Cyber
+    role_title: SOC Analyst Intern
+    label: none
+    note: SYNTHETIC
+    description: |
+      A six-month internship shadowing our security operations centre team. Open to
+      final-year students only. Stipend provided.

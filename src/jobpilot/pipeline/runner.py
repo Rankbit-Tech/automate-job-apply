@@ -1,0 +1,352 @@
+"""Orchestrate the per-company pipeline.
+
+Every company is independent: one bad site fails its own row, gets retried, and the
+batch continues. The runner's job ends at READY_TO_SUBMIT — moving past that is the
+dashboard's business.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from playwright.async_api import Page
+
+from jobpilot.browser.blockers import HUMAN_MESSAGES
+from jobpilot.browser.careers import CareersExplorer, DiscoveryResult
+from jobpilot.browser.filler import FormFiller
+from jobpilot.browser.session import ArtifactWriter, BrowserSession
+from jobpilot.config import Settings
+from jobpilot.logging_setup import get_logger
+from jobpilot.matching.classifier import RoleClassifier
+from jobpilot.models import (
+    Application,
+    BlockReason,
+    CandidateProfile,
+    Channel,
+    FitLevel,
+    JobMatch,
+    ResearchDossier,
+    Status,
+    utcnow,
+)
+from jobpilot.pipeline.email_draft import build_email_draft
+from jobpilot.pipeline.reconcile import Reconciliation, reconcile
+from jobpilot.research.agent import ResearchAgent
+from jobpilot.research.fetcher import TextFetcher
+from jobpilot.research.ports import LLMPort
+from jobpilot.store.repository import ApplicationRepository, EventKind
+
+log = get_logger(__name__)
+
+#: Blocks where a human simply has to take over.
+_MANUAL_BLOCKS = {
+    BlockReason.CAPTCHA,
+    BlockReason.LOGIN_REQUIRED,
+    BlockReason.ACCOUNT_REQUIRED,
+    BlockReason.OTP_REQUIRED,
+}
+
+
+@dataclass(slots=True)
+class RunSummary:
+    started_at: datetime = field(default_factory=utcnow)
+    finished_at: datetime | None = None
+    processed: int = 0
+    ready: int = 0
+    email: int = 0
+    manual: int = 0
+    no_match: int = 0
+    errors: int = 0
+    researched: int = 0
+    disagreements: int = 0
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "processed": self.processed,
+            "ready_to_submit": self.ready,
+            "email_manual": self.email,
+            "needs_manual": self.manual,
+            "no_match": self.no_match,
+            "errors": self.errors,
+            "researched": self.researched,
+            "disagreements": self.disagreements,
+            "started_at": self.started_at.isoformat(),
+            "finished_at": self.finished_at.isoformat() if self.finished_at else None,
+        }
+
+
+class PipelineRunner:
+    def __init__(
+        self,
+        settings: Settings,
+        profile: CandidateProfile,
+        repo: ApplicationRepository,
+        *,
+        llm: LLMPort | None = None,
+    ) -> None:
+        self.settings = settings
+        self.profile = profile
+        self.repo = repo
+        self.classifier = RoleClassifier(settings.matching)
+        self.explorer = CareersExplorer(self.classifier)
+        self.filler = FormFiller(profile, settings.resume_path)
+        #: None disables the research pass entirely. Callers build it with
+        #: `research.factory.build_llm`, which itself returns None without an API key.
+        self.llm = llm
+
+    async def run(self, applications: list[Application]) -> RunSummary:
+        summary = RunSummary()
+        if not applications:
+            summary.finished_at = utcnow()
+            return summary
+
+        self.settings.ensure_dirs()
+        semaphore = asyncio.Semaphore(self.settings.browser.concurrency)
+
+        async with BrowserSession(self.settings.browser) as browser:
+
+            async def worker(app: Application) -> None:
+                async with semaphore:
+                    await self._process_with_retries(browser, app, summary)
+
+            await asyncio.gather(*(worker(a) for a in applications), return_exceptions=True)
+
+        summary.finished_at = utcnow()
+        log.info(
+            "Run finished: %d processed, %d ready, %d email, %d manual, %d no-match, %d errors",
+            summary.processed,
+            summary.ready,
+            summary.email,
+            summary.manual,
+            summary.no_match,
+            summary.errors,
+        )
+        return summary
+
+    # ---- per company ------------------------------------------------------------------
+
+    async def _process_with_retries(
+        self, browser: BrowserSession, app: Application, summary: RunSummary
+    ) -> None:
+        attempts = self.settings.pipeline.retries_per_company + 1
+        last_error: Exception | None = None
+
+        for attempt in range(1, attempts + 1):
+            app.attempts = attempt
+            try:
+                async with browser.page() as page:
+                    await self._process(page, app, summary)
+                summary.processed += 1
+                _tally(summary, app.status)
+                return
+            except Exception as exc:  # one site must never kill the batch
+                last_error = exc
+                log.warning(
+                    "%s failed (attempt %d/%d): %s", app.company, attempt, attempts, exc
+                )
+                if attempt < attempts:
+                    await asyncio.sleep(self.settings.pipeline.retry_backoff_seconds * attempt)
+
+        app.status = Status.ERROR
+        app.error_message = str(last_error)[:500] if last_error else "unknown error"
+        app.processed_at = utcnow()
+        self.repo.save(app)
+        if app.id:
+            self.repo.add_event(app.id, EventKind.ERROR, app.error_message)
+        summary.processed += 1
+        summary.errors += 1
+
+    async def _process(
+        self, page: Page, app: Application, summary: RunSummary | None = None
+    ) -> None:
+        assert app.id is not None
+        self.repo.set_status(app.id, Status.RUNNING, message="Processing")
+        app.status = Status.RUNNING
+        app.error_message = None
+        artifacts = ArtifactWriter(self.settings.artifacts_dir, app.company)
+
+        discovery = await self.explorer.discover(page, app.careers_url)
+
+        if discovery.block in _MANUAL_BLOCKS:
+            self._mark_manual(app, discovery.block, discovery.final_url)
+            self.repo.save(app)
+            return
+
+        picked = await self._pick_role(page, discovery)
+        if picked is None:
+            self._mark_no_role(app, discovery)
+            self.repo.save(app)
+            return
+
+        best, description = picked
+        app.role_title = best.title
+        app.role_url = best.url
+        app.fit = best.fit
+        app.matched_keywords = best.matched_keywords
+
+        agreement = await self._research_and_reconcile(app, best, description)
+        if summary is not None and app.research is not None:
+            summary.researched += 1
+            if agreement.needs_review:
+                summary.disagreements += 1
+
+        outcome = await self.filler.prepare(page, best.url, company=app.company, role=best.title)
+        app.screenshot_path = await artifacts.screenshot(page, f"{best.title}-form")
+
+        if outcome.block is not None:
+            if discovery.hr_email:
+                self._mark_email(app, discovery, best)
+            else:
+                self._mark_manual(app, outcome.block, best.url)
+            app.notes.extend(outcome.notes)
+            app.page_html_path = await artifacts.save_html(page, "blocked-page")
+            self.repo.save(app)
+            return
+
+        plan = outcome.plan
+        assert plan is not None
+        app.fill_plan = plan
+        app.channel = Channel.FORM
+        app.notes = [*app.notes, *outcome.notes, plan.summary()]
+        app.processed_at = utcnow()
+
+        if plan.submit is None:
+            app.status = Status.NEEDS_MANUAL
+            app.block_reason = BlockReason.NO_FORM_FOUND
+            app.error_message = "Form filled but no submit button was found."
+        elif plan.unfilled_required:
+            app.status = Status.NEEDS_MANUAL
+            app.error_message = "Required fields we could not answer: " + ", ".join(
+                plan.unfilled_required[:6]
+            )
+        else:
+            app.status = Status.READY_TO_SUBMIT
+            app.error_message = None
+
+        self.repo.save(app)
+        if app.id:
+            self.repo.add_event(app.id, EventKind.FILLED, plan.summary())
+
+    # ---- role selection ---------------------------------------------------------------
+
+    async def _pick_role(
+        self, page: Page, discovery: DiscoveryResult
+    ) -> tuple[JobMatch, str] | None:
+        """Re-score the top candidates against the full posting text, best first.
+
+        Returns the posting text alongside the match so the research pass can reuse it
+        instead of downloading the same page a second time.
+        """
+        for match in discovery.matches[: self.settings.pipeline.max_jobs_per_company + 2]:
+            description = await self.explorer.describe(page, match.url)
+            if not description:
+                return match, ""
+            refined = self.classifier.classify(match.title, description)
+            if refined.fit is FitLevel.NONE:
+                log.debug("Dropped %s after reading the posting: %s", match.title, refined.reason)
+                continue
+            match.fit = refined.fit
+            match.score = refined.score
+            match.matched_keywords = refined.matched_keywords
+            match.reason = refined.reason
+            return match, description
+        return None
+
+    # ---- research ---------------------------------------------------------------------
+
+    async def _research_and_reconcile(
+        self, app: Application, match: JobMatch, description: str
+    ) -> Reconciliation:
+        """Attach a dossier and a plain-English note. Never changes the fit."""
+        app.research = await self._research(app, match, description)
+
+        result = reconcile(
+            match.fit,
+            app.research,
+            min_confidence=self.settings.research.min_confidence,
+        )
+        if result.note:
+            app.notes.append(result.note)
+        return result
+
+    async def _research(
+        self, app: Application, match: JobMatch, description: str
+    ) -> ResearchDossier | None:
+        if self.llm is None or not description:
+            return None
+
+        agent = ResearchAgent(
+            self.llm,
+            TextFetcher({match.url: description}),
+            max_questions=self.settings.research.max_questions,
+            max_snippets=self.settings.research.max_snippets,
+            min_support=self.settings.research.min_support,
+        )
+
+        try:
+            return await agent.research(
+                company=app.company,
+                role_title=match.title,
+                role_url=match.url,
+                profile=self.profile,
+            )
+        except Exception as exc:
+            # The agent already absorbs model and network failures. Anything reaching here
+            # is a bug in the research layer, and a bug there must not cost a fill.
+            log.warning("Research failed for %s / %s: %s", app.company, match.title, exc)
+            return None
+
+    # ---- status transitions -----------------------------------------------------------
+
+    def _mark_manual(self, app: Application, block: BlockReason | None, url: str) -> None:
+        app.status = Status.NEEDS_MANUAL
+        app.channel = Channel.MANUAL
+        app.block_reason = block
+        app.role_url = app.role_url or url or app.careers_url
+        app.error_message = HUMAN_MESSAGES.get(block or BlockReason.NO_FORM_FOUND, "")
+        app.processed_at = utcnow()
+
+    def _mark_email(
+        self, app: Application, discovery: DiscoveryResult, match: JobMatch | None
+    ) -> None:
+        email = discovery.hr_email
+        assert email is not None
+        app.status = Status.EMAIL_MANUAL
+        app.channel = Channel.EMAIL
+        app.email_draft = build_email_draft(
+            company=app.company,
+            to_email=email,
+            profile=self.profile,
+            role_title=match.title if match else None,
+            source_url=discovery.final_url or app.careers_url,
+        )
+        app.error_message = None
+        app.processed_at = utcnow()
+
+    def _mark_no_role(self, app: Application, discovery: DiscoveryResult) -> None:
+        if discovery.block is not None:
+            self._mark_manual(app, discovery.block, discovery.final_url)
+            return
+        if discovery.hr_email:
+            self._mark_email(app, discovery, None)
+            app.notes.append("No matching opening listed; drafted a general application email.")
+            return
+        app.status = Status.NO_MATCH
+        app.channel = Channel.UNKNOWN
+        app.fit = FitLevel.NONE
+        app.processed_at = utcnow()
+
+
+def _tally(summary: RunSummary, status: Status) -> None:
+    if status is Status.READY_TO_SUBMIT:
+        summary.ready += 1
+    elif status is Status.EMAIL_MANUAL:
+        summary.email += 1
+    elif status is Status.NEEDS_MANUAL:
+        summary.manual += 1
+    elif status is Status.NO_MATCH:
+        summary.no_match += 1
+    elif status is Status.ERROR:
+        summary.errors += 1
