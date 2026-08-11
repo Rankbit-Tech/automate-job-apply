@@ -90,10 +90,12 @@ def test_import_then_list(client: TestClient) -> None:
 
 
 def test_import_reports_a_missing_workbook(client: TestClient) -> None:
+    """In the browser the fix is an upload, not a shell command — see
+    test_api_import_guidance.py for the wording this endpoint owes a dashboard user."""
     client.settings.excel_path.unlink()  # type: ignore[attr-defined]
     response = client.post("/api/import")
     assert response.status_code == 400
-    assert "jobpilot init" in response.json()["detail"]
+    assert "Profile & files" in response.json()["detail"]
 
 
 class TestConfirmGate:

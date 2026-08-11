@@ -603,6 +603,18 @@ def _import_workbook(state: DashboardState, sheet: str | None) -> dict[str, Any]
     remembered = state.repo.get_meta(META_EXCEL_SHEET) or None
     wanted = sheet or remembered
 
+    # The reader's own "run `jobpilot init`" advice is right in a terminal and useless in a
+    # browser, so the missing-file case is answered here in the dashboard's own words.
+    if not path.exists():
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"No company list to import — nothing at {path.name}. "
+                "Open 'Profile & files' and upload an .xlsx, or use 'Find jobs' to build "
+                "the list from live job boards instead."
+            ),
+        )
+
     try:
         sheets = list_sheets(path)
         if wanted and wanted not in {s.name for s in sheets}:

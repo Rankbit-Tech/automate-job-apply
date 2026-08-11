@@ -423,6 +423,7 @@ kbd {
 }
 .toast.ok { border-left-color: var(--ok); }
 .toast.err { border-left-color: var(--danger); }
+.toast.warn { border-left-color: var(--warn); }
 @keyframes rise { from { transform: translateY(8px); opacity: 0; } }
 
 @media (max-width: 900px) {

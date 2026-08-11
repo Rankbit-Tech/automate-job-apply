@@ -270,6 +270,13 @@ function renderHeader() {
     warnings.map((w) => `<p>${w}</p>`).join("") +
     (warnings.length ? '<p><button class="btn btn-small" data-act="setup">Open setup</button></p>' : "");
 
+  // With no workbook there is nothing to import, so the button stops promising one and
+  // offers the upload instead — a button whose only outcome is a red toast is a trap.
+  $("btn-import").textContent = summary.excel_exists ? "Import Excel" : "Upload Excel";
+  $("btn-import").title = summary.excel_exists
+    ? `Re-read ${summary.excel}`
+    : "No company list yet — opens Profile & files so you can upload one";
+
   const running = summary.running;
   $("btn-run").disabled = running || !summary.profile_configured;
   $("btn-run").title = summary.profile_configured ? "" : "Add your profile details first";
@@ -889,7 +896,17 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closeModal();
 });
 
-$("btn-import").addEventListener("click", async () => {
+$("btn-import").addEventListener("click", async (event) => {
+  // Nothing on disk to re-read: send them where a workbook comes from rather than firing a
+  // request that can only 400. Deleting the workbook is what usually lands you here.
+  if (state.summary && !state.summary.excel_exists) {
+    toast("No company list yet — upload an .xlsx here, or use “Find jobs” instead.", "warn");
+    await window.JP.openSetup();
+    return;
+  }
+
+  const button = event.currentTarget;
+  button.disabled = true; // a second click while the first is in flight double-toasts
   try {
     const result = await api("/api/import", { method: "POST", body: JSON.stringify({}) });
     toast(
@@ -899,6 +916,8 @@ $("btn-import").addEventListener("click", async () => {
     await refresh();
   } catch (error) {
     toast(error.message, "err");
+  } finally {
+    button.disabled = false;
   }
 });
 
