@@ -511,6 +511,70 @@ function researchPanel(research) {
     <p class="sub">${escapeHtml(research.model || "?")} · prompt ${escapeHtml(research.prompt_version || "?")} · ${research.llm_calls ?? 0} call(s)</p>`;
 }
 
+/**
+ * D4 — what the pipeline did to this row, step by step.
+ *
+ * The bar widths are relative to the slowest step, so the one that ate the run is obvious
+ * without reading any numbers.
+ */
+function tracePanel(steps) {
+  if (!steps || !steps.length) return "";
+
+  const slowest = Math.max(...steps.map((s) => s.duration_ms || 0), 1);
+  const total = steps.reduce((sum, s) => sum + (s.duration_ms || 0), 0);
+
+  const rows = steps
+    .map((step) => {
+      const ms = step.duration_ms || 0;
+      const width = Math.max(2, Math.round((ms / slowest) * 100));
+      return `<tr class="${step.failed ? "step-failed" : ""}">
+          <td>${escapeHtml(step.name)}</td>
+          <td class="step-bar"><span style="width:${width}%"></span></td>
+          <td class="step-ms">${(ms / 1000).toFixed(1)}s</td>
+          <td class="sub">${escapeHtml(step.detail || "")}</td>
+        </tr>`;
+    })
+    .join("");
+
+  return `<hr />
+    <p class="muted">What happened — ${(total / 1000).toFixed(1)}s total</p>
+    <table class="grid trace-grid"><tbody>${rows}</tbody></table>`;
+}
+
+/**
+ * D2 — every field, what went in, and why a blank one is blank.
+ *
+ * The unanswered fields are the actionable half: each one is a screening answer you could
+ * add to your profile so the next form fills itself.
+ */
+function fillDiffPanel(plan) {
+  if (!plan || !plan.actions || !plan.actions.length) return "";
+
+  const rows = plan.actions
+    .map((action) => {
+      const value = action.value ? escapeHtml(action.value) : "";
+      const status = action.applied
+        ? '<span class="field-ok">filled</span>'
+        : `<span class="field-gap">${escapeHtml(action.error || "not answered")}</span>`;
+      return `<tr>
+          <td>${escapeHtml(action.label_text || action.field_key)}${
+            action.required ? ' <span class="field-req">*</span>' : ""
+          }</td>
+          <td class="field-value">${value || "<span class='muted'>—</span>"}</td>
+          <td>${status}</td>
+        </tr>`;
+    })
+    .join("");
+
+  const filled = plan.actions.filter((a) => a.applied).length;
+  return `<hr />
+    <p class="muted">What was typed into the form — ${filled}/${plan.actions.length} fields</p>
+    <table class="grid fill-grid">
+      <thead><tr><th>Field</th><th>Value</th><th>Status</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
 async function showDetail(id) {
   const detail = await api(`/api/applications/${id}`);
   const row = detail.row;
@@ -528,6 +592,8 @@ async function showDetail(id) {
      </dl>
      ${row.notes.length ? `<ul>${row.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` : ""}
      ${researchPanel(detail.research)}
+     ${fillDiffPanel(detail.fill_plan)}
+     ${tracePanel(detail.trace)}
      <hr />
      <p class="muted">History</p>
      <ul>${events || "<li>No events</li>"}</ul>
@@ -711,6 +777,80 @@ document.addEventListener("click", async (event) => {
 
 $("btn-find").addEventListener("click", showFindDialog);
 $("btn-add-url").addEventListener("click", showAddLinksDialog);
+
+/* ------------------------------------------------------------ review queue */
+
+/**
+ * D5 — move through the queue without reaching for the mouse.
+ *
+ *   j / k   next / previous row
+ *   d       details for the selected row
+ *   s       its screenshot
+ *   Enter   confirm and submit it (only ever opens the dialog — the click is still yours)
+ *   ?       what the keys do
+ *
+ * Deliberately no key that submits directly. The gate is the point of this project, and a
+ * keystroke away from sending an application is not a gate.
+ */
+const KEYS = { selected: 0 };
+
+function selectableRows() {
+  return [...document.querySelectorAll("#rows tr")];
+}
+
+function paintSelection() {
+  const rows = selectableRows();
+  rows.forEach((row, index) => row.classList.toggle("row-selected", index === KEYS.selected));
+  rows[KEYS.selected]?.scrollIntoView({ block: "nearest" });
+}
+
+function moveSelection(delta) {
+  const rows = selectableRows();
+  if (!rows.length) return;
+  KEYS.selected = Math.min(Math.max(KEYS.selected + delta, 0), rows.length - 1);
+  paintSelection();
+}
+
+function selectedId() {
+  const row = selectableRows()[KEYS.selected];
+  return Number(row?.querySelector("[data-id]")?.dataset.id || 0);
+}
+
+function showShortcuts() {
+  openModal(
+    "Keyboard",
+    `<table class="grid">
+       <tbody>
+         <tr><td><kbd>j</kbd> / <kbd>k</kbd></td><td>next / previous row</td></tr>
+         <tr><td><kbd>d</kbd></td><td>details</td></tr>
+         <tr><td><kbd>s</kbd></td><td>screenshot</td></tr>
+         <tr><td><kbd>Enter</kbd></td><td>open the confirm dialog</td></tr>
+         <tr><td><kbd>?</kbd></td><td>this list</td></tr>
+       </tbody>
+     </table>
+     <p class="sub">No key submits an application. Enter only opens the dialog —
+        the confirming click stays yours.</p>`
+  );
+}
+
+document.addEventListener("keydown", (event) => {
+  // Never steal a keystroke someone is typing into a field.
+  const tag = (event.target.tagName || "").toLowerCase();
+  if (["input", "textarea", "select"].includes(tag) || event.metaKey || event.ctrlKey) return;
+  if (!$("modal").hidden && event.key !== "Escape") return;
+
+  const id = () => selectedId();
+  switch (event.key) {
+    case "j": moveSelection(1); break;
+    case "k": moveSelection(-1); break;
+    case "d": if (id()) showDetail(id()).catch((e) => toast(e.message, "err")); break;
+    case "s": if (id()) showScreenshot(id()).catch((e) => toast(e.message, "err")); break;
+    case "Enter": if (id()) showConfirmDialog(id()).catch((e) => toast(e.message, "err")); break;
+    case "?": showShortcuts(); break;
+    default: return;
+  }
+  event.preventDefault();
+});
 
 $("modal").addEventListener("click", (event) => {
   if (event.target === $("modal")) closeModal();

@@ -9,6 +9,7 @@ Two rules shape this file:
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -54,11 +55,31 @@ from jobpilot.sourcing.boards import BoardsError, load_boards
 from jobpilot.sourcing.discover import discover as run_discovery
 from jobpilot.sourcing.intake import IntakeError, row_from_url
 from jobpilot.sourcing.registry import SOURCE_NAMES, build_sources
-from jobpilot.store.repository import META_EXCEL_SHEET, ApplicationRepository
+from jobpilot.store.repository import META_EXCEL_SHEET, ApplicationRepository, EventKind
 
 log = get_logger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+
+def _latest_trace(state: DashboardState, application_id: int) -> list[dict[str, Any]]:
+    """The most recent step-by-step record for this row, newest run wins.
+
+    A malformed entry returns nothing rather than taking the detail page down with it —
+    the trace is a diagnostic, and a diagnostic that breaks the page it explains is worse
+    than no diagnostic.
+    """
+    for event in state.repo.events(application_id, limit=40):
+        if event["kind"] != EventKind.TRACE:
+            continue
+        try:
+            steps = json.loads(event["detail"] or "[]")
+        except (ValueError, TypeError):
+            log.debug("Unreadable trace on application %d", application_id)
+            return []
+        return steps if isinstance(steps, list) else []
+    return []
+
 
 #: Rows worth revisiting on a re-run: processed, but they never produced an application.
 #: SUBMITTED, READY_TO_SUBMIT and SKIPPED are left alone — sent, good, or declined.
@@ -336,6 +357,7 @@ def create_app(
                 else None
             ),
             "research": app_row.research.model_dump(mode="json") if app_row.research else None,
+            "trace": _latest_trace(state, application_id),
             "screenshot": _artifact_url(settings, app_row.screenshot_path),
             "submitted_screenshot": _artifact_url(settings, app_row.submitted_screenshot_path),
             "events": state.repo.events(application_id, limit=40),
