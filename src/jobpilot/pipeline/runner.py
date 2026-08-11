@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from playwright.async_api import Page
 
@@ -35,6 +35,8 @@ from jobpilot.models import (
 from jobpilot.pipeline.email_draft import build_email_draft
 from jobpilot.pipeline.reconcile import Reconciliation, reconcile
 from jobpilot.research.agent import ResearchAgent
+from jobpilot.research.budget import CallBudget
+from jobpilot.research.cache import ResearchCache
 from jobpilot.research.fetcher import TextFetcher
 from jobpilot.research.ports import LLMPort
 from jobpilot.store.repository import ApplicationRepository, EventKind
@@ -95,7 +97,11 @@ class PipelineRunner:
         self.filler = FormFiller(profile, settings.resume_path)
         #: None disables the research pass entirely. Callers build it with
         #: `research.factory.build_llm`, which itself returns None without an API key.
-        self.llm = llm
+        #: Wrapped in a per-run ceiling so one large batch cannot spend the day's free tier.
+        self.llm = (
+            CallBudget(llm, limit=settings.research.max_calls_per_run) if llm is not None else None
+        )
+        self.cache = ResearchCache(settings.db_path) if settings.research.cache_days else None
 
     async def run(self, applications: list[Application]) -> RunSummary:
         summary = RunSummary()
@@ -303,6 +309,13 @@ class PipelineRunner:
         if self.llm is None or not description:
             return None
 
+        max_age = timedelta(days=self.settings.research.cache_days)
+        if self.cache is not None:
+            cached = self.cache.get(app.company, match.url, max_age=max_age)
+            if cached is not None:
+                log.debug("research: served from cache for %s / %s", app.company, match.title)
+                return cached
+
         agent = ResearchAgent(
             self.llm,
             TextFetcher({match.url: description}),
@@ -312,7 +325,7 @@ class PipelineRunner:
         )
 
         try:
-            return await agent.research(
+            dossier = await agent.research(
                 company=app.company,
                 role_title=match.title,
                 role_url=match.url,
@@ -323,6 +336,12 @@ class PipelineRunner:
             # is a bug in the research layer, and a bug there must not cost a fill.
             log.warning("Research failed for %s / %s: %s", app.company, match.title, exc)
             return None
+
+        # Only a usable dossier is stored; the cache drops degraded ones itself so a
+        # quota failure is not served back for a fortnight.
+        if self.cache is not None:
+            self.cache.put(app.company, match.url, dossier)
+        return dossier
 
     # ---- status transitions -----------------------------------------------------------
 

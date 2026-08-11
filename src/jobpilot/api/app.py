@@ -185,9 +185,7 @@ def create_app(
             "resume": {
                 "path": str(settings.resume_path),
                 "exists": settings.resume_path.exists(),
-                "size": settings.resume_path.stat().st_size
-                if settings.resume_path.exists()
-                else 0,
+                "size": settings.resume_path.stat().st_size if settings.resume_path.exists() else 0,
             },
             "workbook": {
                 "path": str(settings.excel_path),
@@ -243,8 +241,7 @@ def create_app(
         if unknown:
             raise HTTPException(
                 status_code=400,
-                detail=f"unknown source(s): {', '.join(unknown)}; "
-                f"valid: {', '.join(SOURCE_NAMES)}",
+                detail=f"unknown source(s): {', '.join(unknown)}; valid: {', '.join(SOURCE_NAMES)}",
             )
 
         async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as http:
@@ -626,4 +623,3 @@ def _artifact_url(settings: Settings, path: str | None) -> str | None:
     except ValueError:
         return None
     return f"/api/artifacts/{relative.as_posix()}"
-

@@ -58,19 +58,46 @@ _RULES: tuple[tuple[str, str], ...] = (
     (LINKEDIN, r"linked[\s_-]*in"),
     (GITHUB, r"git[\s_-]*hub"),
     (PORTFOLIO, r"portfolio|personal (site|website|url)|behance|dribbble"),
-    (EXPECTED_SALARY, r"expected[\s_-]*(ctc|salary|compensation|package)|salary expectation|desired salary|expected pay"),
-    (CURRENT_SALARY, r"current[\s_-]*(ctc|salary|compensation|package)|present[\s_-]*(ctc|salary)|existing ctc"),
-    (NOTICE_PERIOD, r"notice[\s_-]*period|when can you (start|join)|joining (date|time)|earliest (start|joining)|availability to (start|join)"),
-    (CURRENT_COMPANY, r"current[\s_-]*(employer|company|organi[sz]ation)|present[\s_-]*(employer|company)|employer name"),
-    (CURRENT_TITLE, r"current[\s_-]*(designation|role|title|position)|present designation|job title|your title"),
-    (TOTAL_EXPERIENCE, r"total[\s_-]*experience|years?[\s_-]*of[\s_-]*experience|experience.{0,10}\(?\s*(years?|yrs)|work experience|\bexperience\b"),
+    (
+        EXPECTED_SALARY,
+        r"expected[\s_-]*(ctc|salary|compensation|package)|salary expectation|desired salary|expected pay",
+    ),
+    (
+        CURRENT_SALARY,
+        r"current[\s_-]*(ctc|salary|compensation|package)|present[\s_-]*(ctc|salary)|existing ctc",
+    ),
+    (
+        NOTICE_PERIOD,
+        r"notice[\s_-]*period|when can you (start|join)|joining (date|time)|earliest (start|joining)|availability to (start|join)",
+    ),
+    (
+        CURRENT_COMPANY,
+        r"current[\s_-]*(employer|company|organi[sz]ation)|present[\s_-]*(employer|company)|employer name",
+    ),
+    (
+        CURRENT_TITLE,
+        r"current[\s_-]*(designation|role|title|position)|present designation|job title|your title",
+    ),
+    (
+        TOTAL_EXPERIENCE,
+        r"total[\s_-]*experience|years?[\s_-]*of[\s_-]*experience|experience.{0,10}\(?\s*(years?|yrs)|work experience|\bexperience\b",
+    ),
     (POSTAL_CODE, r"pin[\s_-]*code|postal[\s_-]*code|\bzip\b"),
     (COUNTRY, r"\bcountry\b"),
     (STATE, r"\bstate\b|\bprovince\b"),
-    (LOCATION, r"current[\s_-]*(location|city)|\blocation\b|\bcity\b|based[\s_-]*in|residing|home town"),
+    (
+        LOCATION,
+        r"current[\s_-]*(location|city)|\blocation\b|\bcity\b|based[\s_-]*in|residing|home town",
+    ),
     (ADDRESS, r"\baddress\b|street"),
-    (HEAR_ABOUT, r"how did you (hear|find|learn)|referral source|source of application|where did you (hear|find)"),
-    (COVER_LETTER, r"cover[\s_-]*letter|why (do|are|would) you|tell us about|additional (info|information|comments)|about yourself|brief summary|motivation"),
+    (
+        HEAR_ABOUT,
+        r"how did you (hear|find|learn)|referral source|source of application|where did you (hear|find)",
+    ),
+    (
+        COVER_LETTER,
+        r"cover[\s_-]*letter|why (do|are|would) you|tell us about|additional (info|information|comments)|about yourself|brief summary|motivation",
+    ),
     (FULL_NAME, r"full[\s_-]*name|your name|candidate name|applicant name|\bname\b"),
     (EXPECTED_SALARY, r"\bctc\b|\bsalary\b|compensation"),
 )
@@ -345,7 +372,8 @@ def _numeric_bucket(options: list[dict[str, str]], desired: str) -> dict[str, st
 
 _AFFIRMATIVE_RE = re.compile(
     r"^(yes|i agree|i accept|i consent|agree|accept|consent|acknowledged?|"
-    r"i confirm|confirmed?|i have read)", re.IGNORECASE
+    r"i confirm|confirmed?|i have read)",
+    re.IGNORECASE,
 )
 
 

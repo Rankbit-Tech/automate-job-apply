@@ -255,8 +255,7 @@ def _sheet_rows(path: Path) -> dict[str, list[tuple[Any, ...]]]:
     wb = load_workbook(path, read_only=True, data_only=True)
     try:
         return {
-            name: [tuple(r) for r in wb[name].iter_rows(values_only=True)]
-            for name in wb.sheetnames
+            name: [tuple(r) for r in wb[name].iter_rows(values_only=True)] for name in wb.sheetnames
         }
     finally:
         wb.close()

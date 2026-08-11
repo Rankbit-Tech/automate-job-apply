@@ -270,14 +270,11 @@ class ApplicationRepository:
                 message or f"-> {status.value}",
             )
 
-    def compare_and_set_status(
-        self, application_id: int, expected: Status, new: Status
-    ) -> bool:
+    def compare_and_set_status(self, application_id: int, expected: Status, new: Status) -> bool:
         """Atomic guard used by the submit endpoint so a double-click cannot submit twice."""
         with session(self.db_path) as conn, transaction(conn) as tx:
             cur = tx.execute(
-                "UPDATE applications SET status = ?, updated_at = ? "
-                "WHERE id = ? AND status = ?",
+                "UPDATE applications SET status = ?, updated_at = ? WHERE id = ? AND status = ?",
                 (new.value, _dt(utcnow()), application_id, expected.value),
             )
             changed = cur.rowcount == 1

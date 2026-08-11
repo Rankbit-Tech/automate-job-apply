@@ -138,7 +138,7 @@ def import_companies(
         console.print(
             "Other sheets: "
             + ", ".join(s.describe() for s in others)
-            + "\nUse [bold]--sheet \"<name>\"[/bold] to import a different one."
+            + '\nUse [bold]--sheet "<name>"[/bold] to import a different one.'
         )
 
 
@@ -628,9 +628,10 @@ def _explain_nothing_to_do(repo: ApplicationRepository) -> None:
         console.print("[dim]No companies imported yet — upload your list in the dashboard.[/dim]")
         return
 
-    console.print("[dim]Nothing pending.[/dim] Current rows: " + ", ".join(
-        f"{n} {s.replace('_', ' ')}" for s, n in sorted(counts.items())
-    ))
+    console.print(
+        "[dim]Nothing pending.[/dim] Current rows: "
+        + ", ".join(f"{n} {s.replace('_', ' ')}" for s, n in sorted(counts.items()))
+    )
     if retryable:
         console.print(
             f"[yellow]{retryable}[/yellow] of them found no role or needed manual work. "

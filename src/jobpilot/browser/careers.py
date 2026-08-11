@@ -193,9 +193,7 @@ class CareersExplorer:
                 result.final_url = page.url
                 return result
 
-            queue.extend(
-                hop for hop in _careers_hops(anchors, page.url, seen) if hop not in queue
-            )
+            queue.extend(hop for hop in _careers_hops(anchors, page.url, seen) if hop not in queue)
 
         if not result.matches:
             log.info("No relevant openings found at %s", careers_url)

@@ -154,6 +154,11 @@ class ResearchConfig(BaseModel):
     #: Below this confidence, a verdict is not worth flagging a disagreement over.
     min_confidence: float = Field(default=0.5, ge=0.0, le=1.0)
     max_retries: int = Field(default=2, ge=0, le=5)
+    #: Ceiling on model calls for one run. Gemini's free tier is a daily allowance, so a
+    #: large batch can spend the whole day's quota. 0 disables research; None lifts the cap.
+    max_calls_per_run: int | None = Field(default=120, ge=0)
+    #: Serve a stored dossier rather than paying for it again. 0 disables the cache.
+    cache_days: int = Field(default=14, ge=0, le=365)
 
 
 class ServerConfig(BaseModel):

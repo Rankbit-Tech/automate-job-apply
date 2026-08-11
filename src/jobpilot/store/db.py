@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS applications (
@@ -63,6 +63,15 @@ CREATE INDEX IF NOT EXISTS idx_events_application ON events (application_id, id)
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
+);
+
+-- Research already paid for. Keyed by company + posting URL so a re-run of the same batch
+-- spends no free-tier quota on answers already on disk. Rows are served subject to an age
+-- limit, so a stale verdict is never mistaken for a current one.
+CREATE TABLE IF NOT EXISTS research_cache (
+    key        TEXT PRIMARY KEY,
+    dossier    TEXT NOT NULL,
+    created_at TEXT NOT NULL
 );
 """
 
@@ -124,3 +133,7 @@ def _migrate(conn: sqlite3.Connection, from_version: int) -> None:
     # 1 -> 2: the research dossier, stored as JSON next to the fill plan.
     if from_version < 2 and not _has_column(conn, "applications", "research"):
         conn.execute("ALTER TABLE applications ADD COLUMN research TEXT")
+
+    # 2 -> 3: the research cache. CREATE TABLE IF NOT EXISTS above already made it on any
+    # database opened by this version, so there is nothing left to do here — the step is
+    # recorded so the version number and the schema stay honest about each other.

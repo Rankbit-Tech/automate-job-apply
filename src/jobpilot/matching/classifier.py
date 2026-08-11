@@ -118,10 +118,9 @@ class RoleClassifier:
             k for k in _hits(description, self.config.stretch_keywords) if k not in title_stretch
         ]
 
-        score = (
-            self.TITLE_WEIGHT * (len(title_high) * 2 + len(title_stretch))
-            + self.DESCRIPTION_WEIGHT * (len(desc_high) * 2 + len(desc_stretch))
-        )
+        score = self.TITLE_WEIGHT * (
+            len(title_high) * 2 + len(title_stretch)
+        ) + self.DESCRIPTION_WEIGHT * (len(desc_high) * 2 + len(desc_stretch))
         matched = [*title_high, *title_stretch, *desc_high, *desc_stretch]
 
         if not matched:

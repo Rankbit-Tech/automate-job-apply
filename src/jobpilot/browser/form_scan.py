@@ -23,7 +23,9 @@ _STRONG_SUBMIT_RE = re.compile(
     r"submit my|^submit$|^apply$",
     re.IGNORECASE,
 )
-_WEAK_SUBMIT_RE = re.compile(r"\bsubmit\b|\bapply\b|\bsend\b|\bcontinue\b|\bfinish\b", re.IGNORECASE)
+_WEAK_SUBMIT_RE = re.compile(
+    r"\bsubmit\b|\bapply\b|\bsend\b|\bcontinue\b|\bfinish\b", re.IGNORECASE
+)
 _NOT_SUBMIT_RE = re.compile(
     r"cancel|close|back|previous|reset|clear|search|filter|sign ?in|log ?in|register|"
     r"save (job|for later)|add to|share|print|download|subscribe|newsletter|"
