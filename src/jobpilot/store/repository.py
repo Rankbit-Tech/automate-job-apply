@@ -40,6 +40,8 @@ class EventKind(StrEnum):
     SUBMIT_FAILED = "submit_failed"
     ERROR = "error"
     NOTE = "note"
+    #: Step-by-step timings for one row's pass through the pipeline.
+    TRACE = "trace"
 
 
 _COLUMNS = (

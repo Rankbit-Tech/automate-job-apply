@@ -34,6 +34,7 @@ from jobpilot.models import (
 )
 from jobpilot.pipeline.email_draft import build_email_draft
 from jobpilot.pipeline.reconcile import Reconciliation, reconcile
+from jobpilot.pipeline.trace import RunTrace, TraceStep
 from jobpilot.research.agent import ResearchAgent
 from jobpilot.research.budget import CallBudget
 from jobpilot.research.cache import ResearchCache
@@ -102,6 +103,26 @@ class PipelineRunner:
             CallBudget(llm, limit=settings.research.max_calls_per_run) if llm is not None else None
         )
         self.cache = ResearchCache(settings.db_path) if settings.research.cache_days else None
+        #: One trace per row, keyed by identity because a row has no id until it is saved.
+        self._traces: dict[int, RunTrace] = {}
+
+    def trace_for(self, app: Application) -> RunTrace:
+        """The step-by-step record for this row, created on first use."""
+        return self._traces.setdefault(id(app), RunTrace())
+
+    def save_trace(self, app: Application) -> None:
+        """Append the trace to the event log, where the dashboard already looks."""
+        trace = self._traces.get(id(app))
+        if not trace or not trace.steps or app.id is None:
+            return
+        slowest = trace.slowest()
+        self.repo.add_event(
+            app.id,
+            EventKind.TRACE,
+            f"{len(trace.steps)} steps in {trace.total_ms / 1000:.1f}s"
+            + (f", slowest {slowest.name}" if slowest else ""),
+            detail=trace.as_json(),
+        )
 
     async def run(self, applications: list[Application]) -> RunSummary:
         summary = RunSummary()
@@ -143,6 +164,7 @@ class PipelineRunner:
         # Settled without opening a browser at all — no navigation, no retries.
         if self.claim_if_human_only(app):
             self.repo.save(app)
+            self.save_trace(app)
             summary.processed += 1
             _tally(summary, app.status)
             return
@@ -182,6 +204,7 @@ class PipelineRunner:
         if reason is None:
             return False
 
+        self.trace_for(app).steps.append(TraceStep(name="gated", detail=reason[:120]))
         app.status = Status.NEEDS_MANUAL
         app.channel = Channel.MANUAL
         app.block_reason = BlockReason.ACCOUNT_REQUIRED
@@ -199,17 +222,29 @@ class PipelineRunner:
         app.error_message = None
         artifacts = ArtifactWriter(self.settings.artifacts_dir, app.company)
 
-        discovery = await self.explorer.discover(page, app.careers_url)
+        trace = self.trace_for(app)
+
+        async with trace.step("discovery") as step:
+            discovery = await self.explorer.discover(page, app.careers_url)
+            step.note(
+                f"{len(discovery.matches)} candidate role(s)"
+                + (f", blocked: {discovery.block}" if discovery.block else "")
+            )
 
         if discovery.block in _MANUAL_BLOCKS:
             self._mark_manual(app, discovery.block, discovery.final_url)
             self.repo.save(app)
+            self.save_trace(app)
             return
 
-        picked = await self._pick_role(page, discovery)
+        async with trace.step("pick role") as step:
+            picked = await self._pick_role(page, discovery)
+            step.note(f"{picked[0].title} ({picked[0].fit})" if picked else "nothing relevant")
+
         if picked is None:
             self._mark_no_role(app, discovery)
             self.repo.save(app)
+            self.save_trace(app)
             return
 
         best, description = picked
@@ -224,7 +259,12 @@ class PipelineRunner:
             if agreement.needs_review:
                 summary.disagreements += 1
 
-        outcome = await self.filler.prepare(page, best.url, company=app.company, role=best.title)
+        async with trace.step("fill") as step:
+            outcome = await self.filler.prepare(
+                page, best.url, company=app.company, role=best.title
+            )
+            step.note(outcome.plan.summary() if outcome.plan else f"blocked: {outcome.block}")
+
         app.screenshot_path = await artifacts.screenshot(page, f"{best.title}-form")
 
         if outcome.block is not None:
@@ -260,6 +300,7 @@ class PipelineRunner:
         self.repo.save(app)
         if app.id:
             self.repo.add_event(app.id, EventKind.FILLED, plan.summary())
+        self.save_trace(app)
 
     # ---- role selection ---------------------------------------------------------------
 
@@ -292,13 +333,21 @@ class PipelineRunner:
         self, app: Application, match: JobMatch, description: str
     ) -> Reconciliation:
         """Attach a dossier and a plain-English note. Never changes the fit."""
-        app.research = await self._research(app, match, description)
+        if self.llm is None or not description:
+            # Nothing to time — recording an empty step would only add noise.
+            app.research = None
+            return reconcile(match.fit, None)
 
-        result = reconcile(
-            match.fit,
-            app.research,
-            min_confidence=self.settings.research.min_confidence,
-        )
+        async with self.trace_for(app).step("research") as step:
+            app.research = await self._research(app, match, description)
+
+            result = reconcile(
+                match.fit,
+                app.research,
+                min_confidence=self.settings.research.min_confidence,
+            )
+            step.note(result.note or str(result.agreement))
+
         if result.note:
             app.notes.append(result.note)
         return result
