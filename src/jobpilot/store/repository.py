@@ -67,6 +67,7 @@ _COLUMNS = (
     "updated_at",
     "processed_at",
     "submitted_at",
+    "followed_up_at",
 )
 
 
@@ -123,6 +124,7 @@ def _row_to_application(row: sqlite3.Row) -> Application:
         updated_at=_parse_dt(row["updated_at"]) or utcnow(),
         processed_at=_parse_dt(row["processed_at"]),
         submitted_at=_parse_dt(row["submitted_at"]),
+        followed_up_at=_parse_dt(_optional(row, "followed_up_at")),
     )
 
 
@@ -152,6 +154,7 @@ def _application_to_values(app: Application) -> dict[str, Any]:
         "updated_at": _dt(utcnow()),
         "processed_at": _dt(app.processed_at),
         "submitted_at": _dt(app.submitted_at),
+        "followed_up_at": _dt(app.followed_up_at),
     }
 
 

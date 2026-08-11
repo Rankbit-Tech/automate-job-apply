@@ -455,6 +455,8 @@ class Application(BaseModel):
     updated_at: datetime = Field(default_factory=utcnow)
     processed_at: datetime | None = None
     submitted_at: datetime | None = None
+    #: When you last chased this one. None means you never have.
+    followed_up_at: datetime | None = None
 
     @property
     def can_submit(self) -> bool:

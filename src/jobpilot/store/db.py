@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS applications (
@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS applications (
     updated_at                TEXT    NOT NULL,
     processed_at              TEXT,
     submitted_at              TEXT,
+    followed_up_at            TEXT,
     UNIQUE (company, careers_url)
 );
 
@@ -137,3 +138,7 @@ def _migrate(conn: sqlite3.Connection, from_version: int) -> None:
     # 2 -> 3: the research cache. CREATE TABLE IF NOT EXISTS above already made it on any
     # database opened by this version, so there is nothing left to do here — the step is
     # recorded so the version number and the schema stay honest about each other.
+
+    # 3 -> 4: when you last chased an application.
+    if from_version < 4 and not _has_column(conn, "applications", "followed_up_at"):
+        conn.execute("ALTER TABLE applications ADD COLUMN followed_up_at TEXT")

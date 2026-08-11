@@ -12,6 +12,7 @@ import shutil
 import sys
 import threading
 import webbrowser
+from datetime import timedelta
 from pathlib import Path
 
 import httpx
@@ -42,7 +43,8 @@ from jobpilot.io_.excel import (
 )
 from jobpilot.logging_setup import setup_logging
 from jobpilot.matching.classifier import RoleClassifier
-from jobpilot.models import Application, Status
+from jobpilot.models import Application, Status, utcnow
+from jobpilot.pipeline.followup import follow_ups_due
 from jobpilot.pipeline.runner import PipelineRunner
 from jobpilot.research.factory import build_llm
 from jobpilot.sourcing.boards import BoardsError, load_boards
@@ -198,6 +200,51 @@ def status() -> None:
             (row.error_message or "")[:60],
         )
     console.print(table)
+
+
+@app.command()
+def followups(
+    days: int = typer.Option(7, "--days", "-d", help="Silence to wait before chasing"),
+    done: int = typer.Option(0, "--done", help="Mark this row id as followed up today"),
+) -> None:
+    """Applications worth chasing, longest wait first.
+
+    The pipeline's job ends when an application is sent; a job hunt is mostly what happens
+    afterwards. This is the part that still matters weeks later.
+    """
+    _, repo = _bootstrap()
+
+    if done:
+        application = repo.get(done)
+        if application is None:
+            console.print(f"[red]No row with id {done}.[/red]")
+            raise typer.Exit(code=1)
+        application.followed_up_at = utcnow()
+        repo.save(application)
+        console.print(f"[green]Marked[/green] {application.company} as followed up today.")
+        return
+
+    due = follow_ups_due(repo.list_all(), wait=timedelta(days=days))
+    if not due:
+        console.print(f"[green]Nothing to chase[/green] — no application has waited {days} days.")
+        return
+
+    table = Table(title=f"{len(due)} to follow up")
+    table.add_column("id", justify="right")
+    table.add_column("Company")
+    table.add_column("Role", overflow="fold")
+    table.add_column("Waiting", justify="right")
+    table.add_column("Nudges", justify="right")
+    for item in due:
+        table.add_row(
+            str(item.application.id or ""),
+            item.application.company,
+            item.application.role_title or "—",
+            f"{item.days_waiting}d",
+            str(item.nudges_sent),
+        )
+    console.print(table)
+    console.print("Chased one? [bold]jobpilot followups --done <id>[/bold]")
 
 
 @app.command()
