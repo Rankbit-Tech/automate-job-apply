@@ -17,6 +17,7 @@ from jobpilot.browser.blockers import HUMAN_MESSAGES
 from jobpilot.browser.careers import CareersExplorer, DiscoveryResult
 from jobpilot.browser.filler import FormFiller
 from jobpilot.browser.session import ArtifactWriter, BrowserSession
+from jobpilot.browsing.gated import human_only_reason
 from jobpilot.config import Settings
 from jobpilot.logging_setup import get_logger
 from jobpilot.matching.classifier import RoleClassifier
@@ -133,6 +134,13 @@ class PipelineRunner:
         attempts = self.settings.pipeline.retries_per_company + 1
         last_error: Exception | None = None
 
+        # Settled without opening a browser at all — no navigation, no retries.
+        if self.claim_if_human_only(app):
+            self.repo.save(app)
+            summary.processed += 1
+            _tally(summary, app.status)
+            return
+
         for attempt in range(1, attempts + 1):
             app.attempts = attempt
             try:
@@ -143,9 +151,7 @@ class PipelineRunner:
                 return
             except Exception as exc:  # one site must never kill the batch
                 last_error = exc
-                log.warning(
-                    "%s failed (attempt %d/%d): %s", app.company, attempt, attempts, exc
-                )
+                log.warning("%s failed (attempt %d/%d): %s", app.company, attempt, attempts, exc)
                 if attempt < attempts:
                     await asyncio.sleep(self.settings.pipeline.retry_backoff_seconds * attempt)
 
@@ -157,6 +163,26 @@ class PipelineRunner:
             self.repo.add_event(app.id, EventKind.ERROR, app.error_message)
         summary.processed += 1
         summary.errors += 1
+
+    def claim_if_human_only(self, app: Application) -> bool:
+        """Settle a platform-gated row immediately. True when this row is now finished.
+
+        Indeed's apply pages sit behind a Cloudflare challenge and Naukri's behind Akamai;
+        LinkedIn's terms forbid automated access altogether. Handing those to the filler
+        costs three navigations and two retries per row and ends in "navigation failed",
+        which reads as a bug. Saying so up front is faster and honest.
+        """
+        reason = human_only_reason(app.careers_url)
+        if reason is None:
+            return False
+
+        app.status = Status.NEEDS_MANUAL
+        app.channel = Channel.MANUAL
+        app.block_reason = BlockReason.ACCOUNT_REQUIRED
+        app.error_message = reason
+        app.role_url = app.role_url or app.careers_url
+        app.processed_at = utcnow()
+        return True
 
     async def _process(
         self, page: Page, app: Application, summary: RunSummary | None = None

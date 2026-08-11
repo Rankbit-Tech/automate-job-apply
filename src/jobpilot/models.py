@@ -80,6 +80,20 @@ class Status(StrEnum):
         return self in {Status.READY_TO_SUBMIT, Status.EMAIL_MANUAL, Status.NEEDS_MANUAL}
 
 
+class ApplyRoute(StrEnum):
+    """Where a job board posting actually wants you to apply.
+
+    The distinction decides whether JobPilot can help at all. Measured on 16 live Indeed
+    postings for security roles in Bengaluru: 56% company_site, 38% platform.
+    """
+
+    #: The board hands you off to the employer's own site or ATS. JobPilot fills these.
+    COMPANY_SITE = "company_site"
+    #: The board hosts the application itself and wants your account there. You do these.
+    PLATFORM = "platform"
+    UNKNOWN = "unknown"
+
+
 class BlockReason(StrEnum):
     CAPTCHA = "captcha"
     LOGIN_REQUIRED = "login_required"

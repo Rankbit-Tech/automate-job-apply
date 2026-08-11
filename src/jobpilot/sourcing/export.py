@@ -15,14 +15,19 @@ from pathlib import Path
 
 from openpyxl import Workbook
 
-from jobpilot.models import CompanyInput
+from jobpilot.models import ApplyRoute, CompanyInput
 from jobpilot.sourcing.discover import ScoredPosting
 
 HEADERS = ["Company", "Location", "Careers Page URL", "Notes"]
 
 
 def _note(item: ScoredPosting) -> str:
-    return f"{item.fit} · {item.reason} · via {item.posting.source}/{item.posting.board}"
+    note = f"{item.fit} · {item.reason} · via {item.posting.source}/{item.posting.board}"
+    if item.posting.apply_route is ApplyRoute.PLATFORM:
+        # Say so plainly. JobPilot cannot fill a form hosted behind someone else's login,
+        # and a row that silently fails is worse than one that tells you it is yours to do.
+        note += f" · apply on {item.posting.source} yourself"
+    return note
 
 
 def write_workbook(scored: Sequence[ScoredPosting], path: Path) -> Path:
@@ -35,7 +40,14 @@ def write_workbook(scored: Sequence[ScoredPosting], path: Path) -> Path:
     sheet.append(HEADERS)
 
     for item in scored:
-        sheet.append([item.posting.company, item.posting.location, item.posting.url, _note(item)])
+        sheet.append(
+            [
+                item.posting.company,
+                item.posting.location,
+                item.posting.application_url,
+                _note(item),
+            ]
+        )
 
     sheet.freeze_panes = "A2"
     for column, width in zip("ABCD", (32, 24, 60, 48), strict=True):
@@ -51,7 +63,7 @@ def to_company_inputs(scored: Sequence[ScoredPosting]) -> list[CompanyInput]:
             row_index=index,
             company=item.posting.company,
             location=item.posting.location or None,
-            careers_url=item.posting.url,
+            careers_url=item.posting.application_url,
             notes=_note(item),
         )
         for index, item in enumerate(scored, start=1)

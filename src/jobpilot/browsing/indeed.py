@@ -14,15 +14,60 @@ The job key (`data-jk`) is stable, so every posting is rewritten to `/viewjob?jk
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
 
 from playwright.async_api import Page
 
+from jobpilot.models import ApplyRoute
 from jobpilot.sourcing.models import Posting
 
 DOMAIN = "https://in.indeed.com"
 RESULTS_PER_PAGE = 10
+
+#: Result cards, and the title link inside one.
+CARD_SELECTOR = "div.job_seen_beacon"
+CARD_TITLE_SELECTOR = "div.job_seen_beacon a.jcs-JobTitle"
+
+
+@dataclass(frozen=True, slots=True)
+class PanelDetail:
+    """What the right-hand pane reveals about one posting."""
+
+    description: str = ""
+    route: ApplyRoute = ApplyRoute.UNKNOWN
+    apply_url: str = ""
+
+
+#: Read the pane Indeed renders when a result is clicked.
+#:
+#: `/viewjob?jk=...` is Cloudflare-challenged for automated browsers — headed and persistent
+#: profile included — so the pane is the only reliable place to read a full description.
+#:
+#: The two apply buttons differ in a way that is convenient: the offsite one is rendered with
+#: an `href` attribute pointing at Indeed's `/applystart` redirect, while Indeed's own hosted
+#: button is script-driven and carries no address at all.
+_READ_PANEL = """
+() => {
+  const description = document.querySelector('#jobDescriptionText, [id*="jobDescriptionText"]');
+  const button = [...document.querySelectorAll('a, button')].find((el) =>
+    /apply on company site|apply on employer site|apply with indeed|apply now/i.test(
+      el.innerText || el.getAttribute('aria-label') || ''
+    )
+  );
+
+  const label = button
+    ? (button.innerText || button.getAttribute('aria-label') || '').trim()
+    : '';
+
+  return {
+    description: (description?.innerText || '').trim(),
+    label,
+    href: button?.getAttribute('href') || '',
+  };
+}
+"""
 
 #: Read in the browser, so it survives client-side rendering that raw HTML would miss.
 _EXTRACT = """
@@ -54,6 +99,38 @@ class IndeedBoard:
         if page:
             query["start"] = page * RESULTS_PER_PAGE
         return f"{DOMAIN}/jobs?{urlencode(query)}"
+
+    async def read_panel(self, page: Page) -> PanelDetail:
+        """Read the open job pane: full description, where to apply, and how."""
+        found: dict[str, str] = await page.evaluate(_READ_PANEL)
+
+        label = (found.get("label") or "").casefold()
+        href = (found.get("href") or "").strip()
+
+        if "company site" in label or "employer site" in label:
+            route = ApplyRoute.COMPANY_SITE
+        elif "indeed" in label or "apply now" in label:
+            route = ApplyRoute.PLATFORM
+        else:
+            route = ApplyRoute.UNKNOWN
+
+        return PanelDetail(
+            description=found.get("description") or "",
+            route=route,
+            # Only an offsite posting has somewhere to send you.
+            apply_url=href if route is ApplyRoute.COMPANY_SITE else "",
+        )
+
+    async def open_result(self, page: Page, index: int) -> bool:
+        """Click result `index` so its pane renders. False if it could not be opened."""
+        cards = page.locator(CARD_TITLE_SELECTOR)
+        if index >= await cards.count():
+            return False
+        try:
+            await cards.nth(index).click(timeout=8000)
+        except Exception:
+            return False
+        return True
 
     async def parse(self, page: Page) -> list[Posting]:
         """Read every result card on the page currently loaded."""

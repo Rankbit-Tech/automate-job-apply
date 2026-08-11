@@ -64,9 +64,7 @@ class SubmissionService:
 
     def _release(self, application_id: int) -> None:
         """Hand a row back if it was claimed but never got as far as a submit click."""
-        self.repo.compare_and_set_status(
-            application_id, Status.SUBMITTING, Status.READY_TO_SUBMIT
-        )
+        self.repo.compare_and_set_status(application_id, Status.SUBMITTING, Status.READY_TO_SUBMIT)
 
     def _reject_reason(self, application_id: int) -> SubmitOutcome | None:
         app = self.repo.get(application_id)

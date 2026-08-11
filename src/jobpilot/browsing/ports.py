@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Any, Protocol
 
 from playwright.async_api import Page
 
@@ -20,3 +20,11 @@ class BoardPort(Protocol):
     def search_url(self, role: str, location: str, page: int = 0) -> str: ...
 
     async def parse(self, page: Page) -> list[Posting]: ...
+
+    async def open_result(self, page: Page, index: int) -> bool:
+        """Open result `index` so its detail pane renders. False if it would not open."""
+        ...
+
+    async def read_panel(self, page: Page) -> Any:
+        """Read the open pane: full description, apply route, apply link."""
+        ...

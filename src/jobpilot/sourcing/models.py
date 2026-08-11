@@ -6,6 +6,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from jobpilot.models import ApplyRoute
+
 
 class Posting(BaseModel):
     """A live opening.
@@ -28,6 +30,16 @@ class Posting(BaseModel):
     remote: bool = False
     external_id: str = ""
     posted_at: datetime | None = None
+
+    #: Only a job board fills these in. An ATS API posting is always a company site.
+    apply_route: ApplyRoute = ApplyRoute.COMPANY_SITE
+    #: Where applying actually starts, when it differs from `url`.
+    apply_url: str = ""
+
+    @property
+    def application_url(self) -> str:
+        """The address to hand the pipeline: the apply link if there is one, else the posting."""
+        return self.apply_url or self.url
 
     @field_validator("company", "title", "location", "url", mode="before")
     @classmethod
