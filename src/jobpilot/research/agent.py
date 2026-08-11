@@ -18,12 +18,15 @@ from jobpilot.research.harvester import DEFAULT_MAX_SNIPPETS, harvest
 from jobpilot.research.planner import DEFAULT_MAX_QUESTIONS, plan_questions
 from jobpilot.research.ports import FetchPort, LLMError, LLMPort, Usage
 from jobpilot.research.prompts import PROMPT_VERSION
-from jobpilot.research.verdict import assess
+from jobpilot.research.verdict import Assessment, assess
 
 log = logging.getLogger(__name__)
 
 NO_EVIDENCE = "no evidence retrieved"
 UNGROUNDED = "verdict was not grounded in the evidence"
+
+#: One reflection. A third attempt on the same evidence has nothing new to work with.
+DEFAULT_MAX_ROUNDS = 2
 
 
 class _CountingLLM:
@@ -50,12 +53,16 @@ class ResearchAgent:
         max_questions: int = DEFAULT_MAX_QUESTIONS,
         max_snippets: int = DEFAULT_MAX_SNIPPETS,
         min_support: float = DEFAULT_MIN_SUPPORT,
+        max_rounds: int = DEFAULT_MAX_ROUNDS,
     ) -> None:
         self.llm = llm
         self.fetcher = fetcher
         self.max_questions = max_questions
         self.max_snippets = max_snippets
         self.min_support = min_support
+        #: Assessment attempts. A second one is only spent when the first was ungrounded,
+        #: and it is a reflection rather than a retry — see `prompts.REFLECTION_SUFFIX`.
+        self.max_rounds = max_rounds
 
     async def research(
         self,
@@ -91,19 +98,34 @@ class ResearchAgent:
         if not dossier.evidence:
             return self._degrade(dossier, counting, NO_EVIDENCE)
 
-        try:
-            assessment = await assess(
-                counting,
-                company=company,
-                role_title=role_title,
-                profile=profile,
-                questions=dossier.questions,
-                evidence=dossier.evidence,
-                min_support=self.min_support,
-            )
-        except LLMError as exc:
-            return self._degrade(dossier, counting, f"assessment failed: {exc}")
+        assessment: Assessment | None = None
+        for attempt in range(1, self.max_rounds + 1):
+            dossier.rounds = attempt
+            try:
+                fresh = await assess(
+                    counting,
+                    company=company,
+                    role_title=role_title,
+                    profile=profile,
+                    questions=dossier.questions,
+                    evidence=dossier.evidence,
+                    min_support=self.min_support,
+                    # From the second attempt on, show what the last one got struck for.
+                    rejected=assessment.rejected if assessment else None,
+                )
+            except LLMError as exc:
+                if assessment is None:
+                    return self._degrade(dossier, counting, f"assessment failed: {exc}")
+                # A failed second look must not lose what the first look established.
+                log.info("research: reflection failed for %s — %s", company, exc)
+                break
 
+            assessment = fresh
+            if assessment.is_grounded:
+                break
+            log.info("research: %s / %s attempt %d was ungrounded", company, role_title, attempt)
+
+        assert assessment is not None
         dossier.verdict = assessment.verdict
         dossier.rejected_claims = [
             RejectedClaim(text=r.claim, reason=r.reason) for r in assessment.rejected

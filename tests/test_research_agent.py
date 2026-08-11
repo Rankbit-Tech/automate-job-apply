@@ -107,7 +107,9 @@ async def test_an_ungrounded_verdict_is_reported_as_degraded(profile: CandidateP
         "summary": "Perfect.",
         "claims": [{"text": "They sponsor visas for everyone.", "evidence_ids": ["e1"]}],
     }
-    llm = FakeLLM([PLAN, invented])
+    # Two attempts: the agent reflects once when the first verdict is ungrounded, so a
+    # posting the model cannot ground gets asked about twice before being given up on.
+    llm = FakeLLM([PLAN, invented, invented])
 
     dossier = await agent(llm).research(
         company="Acme", role_title="SOC Analyst", role_url=JD_URL, profile=profile
@@ -116,6 +118,7 @@ async def test_an_ungrounded_verdict_is_reported_as_degraded(profile: CandidateP
     assert dossier.degraded
     assert dossier.degraded_reason == "verdict was not grounded in the evidence"
     assert dossier.rejected_claims[0].reason == "not supported by cited text"
+    assert dossier.rounds == 2
 
 
 async def test_extra_urls_are_researched_after_the_job_description(

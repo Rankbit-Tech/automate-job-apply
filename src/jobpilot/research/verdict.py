@@ -13,7 +13,7 @@ from typing import Any
 from jobpilot.models import CandidateProfile, Claim, Evidence, FitLevel, FitVerdict
 from jobpilot.research.citations import DEFAULT_MIN_SUPPORT, Rejection, validate_claims
 from jobpilot.research.ports import LLMBadOutput, LLMPort
-from jobpilot.research.prompts import VERDICT_PROMPT
+from jobpilot.research.prompts import REFLECTION_SUFFIX, VERDICT_PROMPT
 
 VERDICT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -95,8 +95,13 @@ async def assess(
     questions: list[str],
     evidence: list[Evidence],
     min_support: float = DEFAULT_MIN_SUPPORT,
+    rejected: list[Rejection] | None = None,
 ) -> Assessment:
-    """Produce a verdict that cites only evidence we actually retrieved."""
+    """Produce a verdict that cites only evidence we actually retrieved.
+
+    `rejected` turns this into a second look: the model is shown which of its own claims
+    were struck and why, so it answers with information the first attempt did not have.
+    """
     prompt = VERDICT_PROMPT.format(
         name=profile.full_name,
         experience=profile.total_experience_decimal,
@@ -107,6 +112,11 @@ async def assess(
         questions="\n".join(f"- {q}" for q in questions),
         evidence=_format_evidence(evidence),
     )
+
+    if rejected:
+        prompt += REFLECTION_SUFFIX.format(
+            rejections="\n".join(f'- "{r.claim}" — {r.reason}' for r in rejected)
+        )
 
     raw = await llm.structured(prompt, VERDICT_SCHEMA)
     if "fit" not in raw:

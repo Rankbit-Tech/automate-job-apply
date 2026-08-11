@@ -403,6 +403,8 @@ class ResearchDossier(BaseModel):
     model: str = ""
     prompt_version: str = ""
     llm_calls: int = 0
+    #: How many assessment attempts it took. More than one means the first was ungrounded.
+    rounds: int = 0
     created_at: datetime = Field(default_factory=utcnow)
 
     @property

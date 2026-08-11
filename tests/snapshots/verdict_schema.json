@@ -1,0 +1,45 @@
+{
+  "properties": {
+    "claims": {
+      "items": {
+        "properties": {
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "evidence_ids"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "confidence": {
+      "type": "number"
+    },
+    "fit": {
+      "enum": [
+        "high",
+        "stretch",
+        "none"
+      ],
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "fit",
+    "confidence",
+    "claims"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,12 @@
+You are screening one job opening on behalf of a specific candidate.
+
+Candidate: Jay Rathod, 2.4 years of experience, based in Ahmedabad, Gujarat, India.
+Current title: not stated
+Company: Acme Security
+Role: SOC Analyst
+
+Write the 5 questions that most decide whether this candidate should spend
+time applying. Each question must be answerable from the job posting or the employer's own
+public pages. Do not ask about salary bands, culture, or the candidate's odds.
+
+Return JSON only: {"questions": ["...", "..."]}

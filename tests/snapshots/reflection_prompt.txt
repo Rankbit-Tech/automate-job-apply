@@ -1,0 +1,39 @@
+Decide whether one candidate should apply to one opening, using only the numbered evidence
+below. You may not use outside knowledge.
+
+Candidate: Jay Rathod, 2.4 years of experience, based in Ahmedabad, Gujarat, India.
+Current title: not stated
+Company: Acme Security
+Role: SOC Analyst
+
+Questions that mattered:
+- What seniority is required?
+
+Evidence:
+[e1] https://acme.test/jobs/1
+We are hiring a SOC Analyst in Pune to monitor our SIEM and triage alerts.
+
+Rules:
+- Every claim must cite at least one evidence id, written exactly as it appears (e.g. "e1").
+- A claim must be supported by the words in the evidence you cite. If the evidence does not
+  say it, do not claim it.
+- If the evidence is too thin to decide, say so and return a low confidence.
+
+fit must be one of: high (clearly worth applying), stretch (worth applying but a reach or
+partly mismatched), none (not worth applying).
+
+Return JSON only:
+{"fit": "high|stretch|none",
+  "confidence": 0.0,
+  "summary": "one sentence",
+  "claims": [{"text": "...", "evidence_ids": ["e1"]}]}
+
+
+Your previous answer was rejected. These claims were struck because the evidence above does
+not support them:
+
+- "They sponsor visas." — not supported by cited text
+
+Try again. Use only what the evidence actually says. If the evidence genuinely does not
+settle the question, say so and return a low confidence — an honest "cannot tell" is worth
+more than a confident sentence nobody can check.

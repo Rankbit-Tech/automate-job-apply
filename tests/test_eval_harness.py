@@ -82,7 +82,9 @@ async def test_a_degraded_sample_is_skipped_not_counted_as_wrong(
         "summary": "Sure.",
         "claims": [{"text": "They sponsor visas for everyone.", "evidence_ids": ["e1"]}],
     }
-    llm = FakeLLM([PLAN, verdict("high"), PLAN, ungrounded])
+    # The second sample is scripted ungrounded twice: the agent reflects once before it
+    # gives up, so a posting it cannot ground costs two assessment calls.
+    llm = FakeLLM([PLAN, verdict("high"), PLAN, ungrounded, ungrounded])
 
     result = await run_strategy(ResearchStrategy(llm, profile), SAMPLES)
 

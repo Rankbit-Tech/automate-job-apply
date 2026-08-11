@@ -53,3 +53,20 @@ Return JSON only:
   "summary": "one sentence",
   "claims": [{{"text": "...", "evidence_ids": ["e1"]}}]}}
 """
+
+#: Appended to VERDICT_PROMPT on a second attempt.
+#:
+#: What makes this a reflection rather than a retry: the model is shown the exact sentences
+#: that were struck and the reason each one failed, so the second answer is produced with
+#: information the first did not have.
+REFLECTION_SUFFIX = """
+
+Your previous answer was rejected. These claims were struck because the evidence above does
+not support them:
+
+{rejections}
+
+Try again. Use only what the evidence actually says. If the evidence genuinely does not
+settle the question, say so and return a low confidence — an honest "cannot tell" is worth
+more than a confident sentence nobody can check.
+"""
