@@ -44,6 +44,19 @@ class FromUrlRequest(BaseModel):
     location: str | None = None
 
 
+class ClearRequest(BaseModel):
+    """Body of a destructive request.
+
+    `confirm` is redundant with the DELETE verb by design, for the same reason submission
+    carries one: a request that arrives without a deliberate human behind it is refused
+    rather than obeyed.
+    """
+
+    confirm: bool = False
+    #: Applications already sent are a record. Losing them means applying twice.
+    keep_submitted: bool = True
+
+
 class BulkItem(BaseModel):
     """A posting we already know something about, e.g. one a search returned."""
 

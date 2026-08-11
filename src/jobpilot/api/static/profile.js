@@ -97,7 +97,54 @@
   function fileStatus(info, label) {
     if (!info.exists) return `<span class="muted">No ${label} yet</span>`;
     const size = info.size ? ` · ${Math.round(info.size / 1024)} KB` : "";
-    return `<span class="ok-text">✓ ${escapeHtml(info.path)}${size}</span>`;
+    return `<span class="ok-text">✓ ${escapeHtml(info.path)}${size}</span>
+      <button class="icon-btn" data-drop-file="${label}" title="Remove this ${label}">🗑</button>`;
+  }
+
+  /** Delete an uploaded file after asking. Re-renders the row from the server's answer. */
+  async function dropFile(kind) {
+    const endpoint = kind === "resume" ? "/api/resume" : "/api/workbook";
+    const extra =
+      kind === "workbook"
+        ? "\n\nThe companies already imported from it stay in your list."
+        : "";
+    if (!confirm(`Remove the ${kind} file?${extra}`)) return;
+
+    await api(endpoint, { method: "DELETE", body: JSON.stringify({ confirm: true }) });
+    const fresh = await api("/api/profile");
+    document.getElementById(`pf-${kind}-status`).innerHTML = fileStatus(
+      kind === "resume" ? fresh.resume : fresh.workbook,
+      kind
+    );
+    toast(`${kind[0].toUpperCase()}${kind.slice(1)} removed.`, "ok");
+    await refresh();
+  }
+
+  /**
+   * Start a fresh search.
+   *
+   * Submitted rows are kept unless the user insists otherwise: they are the record of
+   * where they have already applied, and losing it means applying twice.
+   */
+  async function clearCompanies() {
+    if (!confirm("Clear the company list and start a fresh search?")) return;
+
+    const keepSubmitted = confirm(
+      "Keep the applications you have already submitted?\n\n" +
+        "OK  — keep them, so you do not apply to the same employer twice.\n" +
+        "Cancel — delete everything, including your submitted history."
+    );
+
+    const result = await api("/api/applications", {
+      method: "DELETE",
+      body: JSON.stringify({ confirm: true, keep_submitted: keepSubmitted }),
+    });
+    toast(
+      `Cleared ${result.deleted} row(s)` + (keepSubmitted ? ", submitted kept." : "."),
+      "ok"
+    );
+    closeModal();
+    await refresh();
   }
 
   async function openSetup() {
@@ -148,7 +195,13 @@
          <small>Uploading imports it straight away. Company and careers-URL columns are
            detected by name.</small>
        </div>
-       <div id="pf-sheet-wrap">${sheetPicker(data.workbook)}</div>`,
+       <div id="pf-sheet-wrap">${sheetPicker(data.workbook)}</div>
+
+       <h3 class="form-heading">Start over</h3>
+       <p class="muted">Clears the company list so you can search again from scratch.
+          You will be asked whether to keep applications you have already submitted —
+          keeping them is what stops you applying to the same employer twice.</p>
+       <button class="btn btn-danger btn-small" id="pf-clear">Clear company data</button>`,
       `<button class="btn" data-act="close">Cancel</button>
        <button class="btn btn-primary" id="pf-save">Save profile</button>`
     );
@@ -177,6 +230,19 @@
       .getElementById("pf-workbook")
       .addEventListener("change", (event) =>
         upload(event.target, "/api/workbook", "pf-workbook-status", "workbook")
+      );
+
+    // Delegated: the trash icons are re-rendered whenever a file row changes.
+    document.getElementById("modal-body").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-drop-file]");
+      if (!button) return;
+      dropFile(button.dataset.dropFile).catch((error) => toast(error.message, "err"));
+    });
+
+    document
+      .getElementById("pf-clear")
+      .addEventListener("click", () =>
+        clearCompanies().catch((error) => toast(error.message, "err"))
       );
 
     document.getElementById("pf-save").addEventListener("click", save);

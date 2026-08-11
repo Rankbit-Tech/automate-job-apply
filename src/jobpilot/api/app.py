@@ -25,6 +25,7 @@ from jobpilot.api.schemas import (
     BatchSubmitRequest,
     BatchSubmitResponse,
     BulkUrlRequest,
+    ClearRequest,
     DiscoverRequest,
     FromUrlRequest,
     ImportRequest,
@@ -60,6 +61,24 @@ from jobpilot.store.repository import META_EXCEL_SHEET, ApplicationRepository, E
 log = get_logger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+
+def _require_confirmation(request: ClearRequest) -> None:
+    """Destructive routes act only on an explicit yes."""
+    if not request.confirm:
+        raise HTTPException(
+            status_code=400,
+            detail="This deletes data — send confirm: true if you meant it.",
+        )
+
+
+def _remove_file(path: Path) -> bool:
+    """Delete `path`, reporting whether it was there. Deleting twice is not an error."""
+    if not path.exists():
+        return False
+    path.unlink()
+    log.info("Removed %s", path)
+    return True
 
 
 def _latest_trace(state: DashboardState, application_id: int) -> list[dict[str, Any]]:
@@ -247,6 +266,35 @@ def create_app(
     async def list_applications(status: str | None = Query(default=None)) -> list[ApplicationRow]:
         wanted = Status(status) if status else None
         return [ApplicationRow.from_application(a) for a in state.repo.list_all(wanted)]
+
+    @app.delete("/api/applications")
+    async def clear_applications(request: ClearRequest) -> dict[str, Any]:
+        """Start a fresh search.
+
+        Submitted rows survive by default: they are the record of where you have already
+        applied, and losing that means applying to the same employer twice.
+        """
+        _require_confirmation(request)
+
+        if request.keep_submitted:
+            deleted = state.repo.delete_unsubmitted()
+        else:
+            deleted = state.repo.delete_all()
+
+        log.info("Cleared %d application row(s) from the dashboard", deleted)
+        return {"deleted": deleted, "kept_submitted": request.keep_submitted}
+
+    @app.delete("/api/resume")
+    async def delete_resume(request: ClearRequest) -> dict[str, Any]:
+        _require_confirmation(request)
+        return {"existed": _remove_file(settings.resume_path)}
+
+    @app.delete("/api/workbook")
+    async def delete_workbook(request: ClearRequest) -> dict[str, Any]:
+        """Remove the spreadsheet. The companies imported from it are left alone —
+        deleting the file is not the same as abandoning the rows it produced."""
+        _require_confirmation(request)
+        return {"existed": _remove_file(settings.excel_path)}
 
     @app.post("/api/discover")
     async def discover_jobs(request: DiscoverRequest) -> dict[str, Any]:
@@ -520,10 +568,16 @@ def _start_background_run(state: DashboardState, scope: str = "pending") -> None
 
 
 def _sheet_options(path: Path) -> list[dict[str, Any]]:
-    """Sheet list for the picker. Never raises — a broken workbook is a UI message."""
+    """Sheet list for the picker. Never raises — a broken workbook is a UI message.
+
+    Broadly caught on purpose. A file that is not really a spreadsheet reaches openpyxl and
+    comes back as BadZipFile, which is not an OSError, so a narrower catch let it escape and
+    500 the whole profile endpoint — leaving the user unable to open the very panel they
+    would use to replace the bad file.
+    """
     try:
         summaries = list_sheets(path)
-    except (FileNotFoundError, ExcelFormatError, OSError) as exc:
+    except Exception as exc:
         log.debug("Could not list sheets in %s: %s", path, exc)
         return []
     return [
