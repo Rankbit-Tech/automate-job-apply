@@ -101,12 +101,20 @@
       <button class="icon-btn" data-drop-file="${label}" title="Remove this ${label}">🗑</button>`;
   }
 
-  /** Delete an uploaded file after asking. Re-renders the row from the server's answer. */
+  /**
+   * Delete an uploaded file after asking. Re-renders the row from the server's answer.
+   *
+   * Deleting the workbook does not delete the companies imported from it — those live in
+   * the database, and destroying an application history because a spreadsheet was tidied
+   * away would be the wrong default. Both the prompt and the toast say so, because the
+   * natural assumption is the opposite and finding out by surprise is expensive.
+   */
   async function dropFile(kind) {
     const endpoint = kind === "resume" ? "/api/resume" : "/api/workbook";
     const extra =
       kind === "workbook"
-        ? "\n\nThe companies already imported from it stay in your list."
+        ? "\n\nThe companies already imported from it stay in your list — use “Clear data” " +
+          "in the toolbar to remove those as well."
         : "";
     if (!confirm(`Remove the ${kind} file?${extra}`)) return;
 
@@ -116,7 +124,19 @@
       kind === "resume" ? fresh.resume : fresh.workbook,
       kind
     );
-    toast(`${kind[0].toUpperCase()}${kind.slice(1)} removed.`, "ok");
+
+    if (kind === "workbook") {
+      const rows = (await api("/api/summary")).total;
+      toast(
+        rows
+          ? `Workbook removed. The ${rows} imported row(s) are still listed — ` +
+            `use “Clear data” to remove those too.`
+          : "Workbook removed.",
+        "ok"
+      );
+    } else {
+      toast("Resume removed.", "ok");
+    }
     await refresh();
   }
 
