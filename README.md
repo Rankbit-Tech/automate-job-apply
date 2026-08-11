@@ -94,6 +94,8 @@ Useful flags:
 | `jobpilot discover --location India` | Find live openings on public ATS job boards |
 | `jobpilot add <url>` | Add one job you found on LinkedIn, Naukri or anywhere else |
 | `jobpilot browse --role "SOC Analyst" --location Bengaluru` | Read Indeed in a browser you are signed into |
+| `jobpilot followups` | Applications worth chasing, longest wait first |
+| `jobpilot coverage` | How much of each form got filled, per ATS |
 | `jobpilot reset` | Clear the local database (does not un-submit anything) |
 
 ## 4. The dashboard
@@ -317,6 +319,33 @@ returned a Cloudflare challenge (403) and `naukri.com` returned Akamai's Access 
 both before any sign-in. An adapter that cannot load a page is not worth shipping, so neither
 was.
 
+### After you apply
+
+```powershell
+jobpilot followups          # what to chase, longest wait first
+jobpilot followups --done 42
+```
+
+A follow-up becomes due again only after another full wait, so you get one polite nudge and
+then another a week later — not the same row shouting every morning.
+
+### Several resumes
+
+Drop more than one PDF in `data/input/resumes/` and each posting gets the one whose wording
+matches it best. Put `soc.txt` beside `soc.pdf` — plain text pasted out of your own CV — as
+that is what gets matched; a PDF's bytes are not readable text. With no such folder, every
+row keeps using your single resume exactly as before.
+
+### Measuring it
+
+```powershell
+jobpilot eval        # classifier accuracy against postings you labelled
+jobpilot coverage    # how much of each form was filled, per ATS
+```
+
+Both refuse to invent numbers. `coverage` says "no filled forms yet" rather than printing
+zeros, and flags any ATS with fewer than ten forms as an anecdote rather than a measurement.
+
 ## 9. Layout
 
 ```
@@ -330,6 +359,8 @@ src/jobpilot/
   eval/                score the classifier against hand-labelled postings
   sourcing/            discover openings via public ATS APIs; intake a pasted URL
   browsing/            read Indeed in a browser you signed into; never submits
+  pipeline/followup.py what to chase, and when
+  pipeline/trace.py    step-by-step record of what happened to each row
   browser/
     session.py         Playwright lifecycle, screenshots, artifacts
     careers.py         find the relevant opening on a careers site

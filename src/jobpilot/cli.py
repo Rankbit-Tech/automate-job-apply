@@ -25,6 +25,7 @@ from jobpilot.browsing.registry import BOARD_NAMES, build_board
 from jobpilot.browsing.session import BrowseResult
 from jobpilot.browsing.session import collect as collect_from_board
 from jobpilot.config import Settings, load_candidate, load_candidate_if_present, load_settings
+from jobpilot.eval.coverage import MIN_SAMPLE, coverage_by_ats, records_from
 from jobpilot.eval.dataset import DatasetError, load_dataset
 from jobpilot.eval.harness import (
     KeywordStrategy,
@@ -200,6 +201,42 @@ def status() -> None:
             (row.error_message or "")[:60],
         )
     console.print(table)
+
+
+@app.command()
+def coverage(
+    out: Path = typer.Option(None, "--out", "-o", help="Write the markdown to a file"),
+) -> None:
+    """How much of each form JobPilot actually filled, per ATS.
+
+    Measured from your own runs. Published comparisons quote other tools' numbers; this is
+    the one you can put in a README and defend, because it came from forms you filled.
+    """
+    _, repo = _bootstrap()
+    records = records_from(repo.list_all())
+
+    if not records:
+        console.print(
+            "[yellow]No filled forms yet.[/yellow] Run [bold]jobpilot run[/bold] first — "
+            "coverage is measured from real fills, not estimated."
+        )
+        return
+
+    report = coverage_by_ats(records)
+    markdown = report.as_markdown()
+    typer.echo(markdown)
+
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(markdown, encoding="utf-8")
+        console.print(f"[green]Wrote[/green] {out}")
+
+    thin = [name for name, row in report.by_ats.items() if row.forms < MIN_SAMPLE]
+    if thin:
+        console.print(
+            f"[yellow]{', '.join(sorted(thin))} have fewer than {MIN_SAMPLE} forms each — "
+            f"those percentages are anecdotes, not measurements.[/yellow]"
+        )
 
 
 @app.command()

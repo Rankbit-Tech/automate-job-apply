@@ -46,7 +46,32 @@ one, with the numbers in the commit message.
 * **`Status.NEEDS_REVIEW`** — deliberately not added. The grid now shows the disagreement
   inline (`⚠ research says none · 88%`), which is what the status was going to buy, without
   repository queries, API counts and a new filter chip.
-* **B1 measured ATS coverage, B3 tracker, B4 resume gap report** — still open.
+### Everything on this roadmap is now built
+
+`ruff` 0 · `mypy` 0 · **620 tests**. What shipped after the sourcing layer:
+
+| Group | Built |
+|---|---|
+| A | A5 reflection loop · A6 research cache · A9 per-run call budget |
+| B | B1 fill-coverage harness · B2 already-applied dedupe · B3 tracker + follow-ups · B4 resume↔JD gap report · B5 multi-resume |
+| C | C2 real careers-board fixtures · C3 run trace · C4 prompt snapshot tests |
+| D | D1 dossier panel · D2 fill diff · D4 trace viewer · D5 keyboard review queue |
+
+Two things are built but deliberately unmeasured, because only real runs can fill them in:
+
+* **`jobpilot eval`** needs 30–50 postings you have labelled yourself. Until then there is
+  no accuracy number, and the harness says so rather than inventing one.
+* **`jobpilot coverage`** needs real fills. It reports "no filled forms yet" instead of
+  zeros, and flags any ATS with fewer than ten forms as an anecdote.
+
+Not built, each for a checked reason rather than an oversight:
+
+* **Recruitee and Workable sources** — every endpoint pattern tried returned 404, and the
+  company slugs were guesses, so a wrong pattern and a wrong slug are indistinguishable.
+* **Naukri** — Akamai 403 before any page renders, and no public API; the only working
+  third-party approach posts your password to a reverse-engineered mobile endpoint.
+* **LinkedIn / Indeed Apply automation** — no sanctioned route exists for a job seeker on
+  any of the three platforms, and Indeed's terms name the prohibition explicitly.
 
 ### Sourcing layer — built (2026-08-10)
 
