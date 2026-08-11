@@ -300,10 +300,13 @@ def serve(
     host: str = typer.Option(None, "--host"),
     port: int = typer.Option(None, "--port"),
     headed: bool = typer.Option(False, "--headed", help="Show the browser during runs"),
+    reload: bool = typer.Option(
+        False, "--reload", help="Restart automatically when the source changes"
+    ),
 ) -> None:
     """Start the dashboard — the only place applications can be submitted."""
     settings, _ = _bootstrap(headed)
-    _serve(settings, host, port, open_browser=False)
+    _serve(settings, host, port, open_browser=False, reload=reload)
 
 
 @app.command()
@@ -318,6 +321,11 @@ def start(
         help="Also revisit rows that found no role or needed manual work",
     ),
     open_browser: bool = typer.Option(True, "--open/--no-open", help="Open the dashboard"),
+    reload: bool = typer.Option(
+        False,
+        "--reload",
+        help="Restart automatically when the source changes (skips the fill pass)",
+    ),
 ) -> None:
     """Import, fill every pending application, then open the dashboard. One command."""
     _use_subprocess_capable_loop()
@@ -361,6 +369,10 @@ def start(
     scope = "retry" if rescan else "pending"
     targets = _select(repo, scope)
 
+    # A crawl that restarts on every file save would fight whoever is editing.
+    if reload:
+        no_run = True
+
     if no_run:
         console.print("[dim]Skipping the research/fill pass (--no-run).[/dim]")
     elif targets:
@@ -373,7 +385,7 @@ def start(
 
     # Serve first, fill second: crawling 90 careers pages takes minutes, and watching a
     # console while the browser stays shut is the wrong way round.
-    _serve(settings, host, port, open_browser, autorun=not no_run, scope=scope)
+    _serve(settings, host, port, open_browser, autorun=not no_run, scope=scope, reload=reload)
 
 
 def _serve(
@@ -383,6 +395,7 @@ def _serve(
     open_browser: bool,
     autorun: bool = False,
     scope: str = "pending",
+    reload: bool = False,
 ) -> None:
     import uvicorn
 
@@ -398,6 +411,26 @@ def _serve(
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
 
     console.print(f"\nReview and confirm at [bold]{url}[/bold]  (Ctrl+C to stop)")
+
+    if reload:
+        # The reloader re-imports in a subprocess, so it needs an import string rather
+        # than a built instance. Watching only src/ keeps a screenshot or a database
+        # write from triggering a restart mid-review.
+        console.print(
+            "[dim]Watching src/ — the server restarts when you save. "
+            "HTML, CSS and JS are read per request, so those need only a browser refresh."
+            "[/dim]"
+        )
+        uvicorn.run(
+            "jobpilot.api.dev:app",
+            host=settings.server.host,
+            port=settings.server.port,
+            log_level="warning",
+            reload=True,
+            reload_dirs=[str(settings.root / "src")],
+        )
+        return
+
     uvicorn.run(
         create_app(settings, autorun=autorun, autorun_scope=scope),
         host=settings.server.host,

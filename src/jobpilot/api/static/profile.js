@@ -120,32 +120,6 @@
     await refresh();
   }
 
-  /**
-   * Start a fresh search.
-   *
-   * Submitted rows are kept unless the user insists otherwise: they are the record of
-   * where they have already applied, and losing it means applying twice.
-   */
-  async function clearCompanies() {
-    if (!confirm("Clear the company list and start a fresh search?")) return;
-
-    const keepSubmitted = confirm(
-      "Keep the applications you have already submitted?\n\n" +
-        "OK  — keep them, so you do not apply to the same employer twice.\n" +
-        "Cancel — delete everything, including your submitted history."
-    );
-
-    const result = await api("/api/applications", {
-      method: "DELETE",
-      body: JSON.stringify({ confirm: true, keep_submitted: keepSubmitted }),
-    });
-    toast(
-      `Cleared ${result.deleted} row(s)` + (keepSubmitted ? ", submitted kept." : "."),
-      "ok"
-    );
-    closeModal();
-    await refresh();
-  }
 
   async function openSetup() {
     const data = await api("/api/profile");
@@ -195,13 +169,7 @@
          <small>Uploading imports it straight away. Company and careers-URL columns are
            detected by name.</small>
        </div>
-       <div id="pf-sheet-wrap">${sheetPicker(data.workbook)}</div>
-
-       <h3 class="form-heading">Start over</h3>
-       <p class="muted">Clears the company list so you can search again from scratch.
-          You will be asked whether to keep applications you have already submitted —
-          keeping them is what stops you applying to the same employer twice.</p>
-       <button class="btn btn-danger btn-small" id="pf-clear">Clear company data</button>`,
+       <div id="pf-sheet-wrap">${sheetPicker(data.workbook)}</div>`,
       `<button class="btn" data-act="close">Cancel</button>
        <button class="btn btn-primary" id="pf-save">Save profile</button>`
     );
@@ -238,12 +206,6 @@
       if (!button) return;
       dropFile(button.dataset.dropFile).catch((error) => toast(error.message, "err"));
     });
-
-    document
-      .getElementById("pf-clear")
-      .addEventListener("click", () =>
-        clearCompanies().catch((error) => toast(error.message, "err"))
-      );
 
     document.getElementById("pf-save").addEventListener("click", save);
 

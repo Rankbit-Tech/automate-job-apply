@@ -15,6 +15,7 @@
     .\start.ps1
     .\start.ps1 -Headed          # watch the browser work
     .\start.ps1 -Rescan          # also revisit rows that found no role / needed manual work
+    .\start.ps1 -Reload          # restart automatically when the source changes
     .\start.ps1 -NoRun           # just open the dashboard
     .\start.ps1 -Port 9000
 #>
@@ -23,6 +24,7 @@ param(
     [switch]$Headed,
     [switch]$NoRun,
     [switch]$Rescan,
+    [switch]$Reload,
     [int]$Port
 )
 
@@ -54,6 +56,7 @@ $arguments = @("-m", "jobpilot.cli", "start")
 if ($Headed) { $arguments += "--headed" }
 if ($NoRun) { $arguments += "--no-run" }
 if ($Rescan) { $arguments += "--rescan" }
+if ($Reload) { $arguments += "--reload" }
 if ($Port) { $arguments += @("--port", "$Port") }
 
 & $python @arguments

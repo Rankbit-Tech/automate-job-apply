@@ -778,6 +778,36 @@ document.addEventListener("click", async (event) => {
 $("btn-find").addEventListener("click", showFindDialog);
 $("btn-add-url").addEventListener("click", showAddLinksDialog);
 
+/**
+ * Start a fresh search.
+ *
+ * In the toolbar rather than buried in the profile panel, because "start over" is a thing
+ * you go looking for and a scrolling modal is not where you find it.
+ *
+ * Submitted rows are kept unless you insist otherwise: they are the record of where you
+ * have already applied, and losing it means applying to the same employer twice.
+ */
+async function clearCompanyData() {
+  if (!confirm("Clear the company list and start a fresh search?")) return;
+
+  const keepSubmitted = confirm(
+    "Keep the applications you have already submitted?\n\n" +
+      "OK — keep them, so you do not apply to the same employer twice.\n" +
+      "Cancel — delete everything, including your submitted history."
+  );
+
+  const result = await api("/api/applications", {
+    method: "DELETE",
+    body: JSON.stringify({ confirm: true, keep_submitted: keepSubmitted }),
+  });
+  toast(`Cleared ${result.deleted} row(s)${keepSubmitted ? ", submitted kept" : ""}.`, "ok");
+  await refresh();
+}
+
+$("btn-clear").addEventListener("click", () => {
+  clearCompanyData().catch((error) => toast(error.message, "err"));
+});
+
 /* ------------------------------------------------------------ review queue */
 
 /**
