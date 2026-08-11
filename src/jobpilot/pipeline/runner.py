@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from playwright.async_api import Page
 
@@ -21,6 +22,7 @@ from jobpilot.browsing.gated import human_only_reason
 from jobpilot.config import Settings
 from jobpilot.logging_setup import get_logger
 from jobpilot.matching.classifier import RoleClassifier
+from jobpilot.matching.resumes import ResumeLibrary, best_resume
 from jobpilot.models import (
     Application,
     BlockReason,
@@ -96,6 +98,9 @@ class PipelineRunner:
         self.classifier = RoleClassifier(settings.matching)
         self.explorer = CareersExplorer(self.classifier)
         self.filler = FormFiller(profile, settings.resume_path)
+        #: Optional. When `data/input/resumes/` holds several CVs, each posting gets the
+        #: one whose wording matches it best; otherwise every row gets the single resume.
+        self.resumes = ResumeLibrary.from_directory(settings.resumes_dir)
         #: None disables the research pass entirely. Callers build it with
         #: `research.factory.build_llm`, which itself returns None without an API key.
         #: Wrapped in a per-run ceiling so one large batch cannot spend the day's free tier.
@@ -105,6 +110,15 @@ class PipelineRunner:
         self.cache = ResearchCache(settings.db_path) if settings.research.cache_days else None
         #: One trace per row, keyed by identity because a row has no id until it is saved.
         self._traces: dict[int, RunTrace] = {}
+
+    def resume_for(self, description: str) -> Path:
+        """The CV to send with this posting.
+
+        Sending a GRC resume to a SOC opening is worse than not applying — the employer
+        reads it and concludes you did not read the posting.
+        """
+        chosen = best_resume(self.resumes, description)
+        return chosen.path if chosen else self.settings.resume_path
 
     def trace_for(self, app: Application) -> RunTrace:
         """The step-by-step record for this row, created on first use."""
@@ -259,11 +273,15 @@ class PipelineRunner:
             if agreement.needs_review:
                 summary.disagreements += 1
 
+        resume = self.resume_for(description)
         async with trace.step("fill") as step:
             outcome = await self.filler.prepare(
-                page, best.url, company=app.company, role=best.title
+                page, best.url, company=app.company, role=best.title, resume=resume
             )
-            step.note(outcome.plan.summary() if outcome.plan else f"blocked: {outcome.block}")
+            note = outcome.plan.summary() if outcome.plan else f"blocked: {outcome.block}"
+            if len(self.resumes.resumes) > 1:
+                note += f", resume {resume.stem}"
+            step.note(note)
 
         app.screenshot_path = await artifacts.screenshot(page, f"{best.title}-form")
 

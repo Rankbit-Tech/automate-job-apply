@@ -56,6 +56,12 @@ class FormFiller:
     def __init__(self, profile: CandidateProfile, resume_path: Path) -> None:
         self.profile = profile
         self.resume_path = resume_path
+        #: Set for the duration of one `prepare` when the caller chose a specific CV.
+        self._resume_override: Path | None = None
+
+    def resume_to_use(self, override: Path | None) -> Path:
+        """The CV for this posting: the caller's choice, else the configured one."""
+        return override or self.resume_path
 
     async def prepare(
         self,
@@ -63,12 +69,17 @@ class FormFiller:
         job_url: str,
         company: str = "",
         role: str = "",
+        resume: Path | None = None,
     ) -> FillOutcome:
         """Navigate, fill everything we can, and leave the form untouched otherwise.
 
         `company` and `role` fill the {company}/{role} placeholders in your screening
         answers, so a "Why us?" box gets your words naming the actual employer.
+
+        `resume` picks a CV for this posting only. Callers that pass nothing keep the single
+        configured resume, so a user with one CV sees no change.
         """
+        self._resume_override = resume
         outcome = FillOutcome()
         context = {
             "company": company,
@@ -162,8 +173,9 @@ class FormFiller:
                 continue
 
     async def _upload_resume(self, page: Page, scan: ScanResult, plan: FillPlan) -> bool:
-        if not self.resume_path.exists():
-            plan.notes.append(f"Resume not found at {self.resume_path} — nothing uploaded.")
+        resume = self.resume_to_use(self._resume_override)
+        if not resume.exists():
+            plan.notes.append(f"Resume not found at {resume} — nothing uploaded.")
             return False
 
         for control in scan.application_controls():
@@ -177,12 +189,12 @@ class FormFiller:
                 field_key=field_rules.RESUME,
                 kind="upload",
                 locator=_spec_for(control, scan.frame_selector),
-                value=str(self.resume_path),
+                value=str(resume),
                 label_text=control.display_name,
                 required=control.required,
             )
             try:
-                await resolve(page, action.locator).set_input_files(str(self.resume_path))
+                await resolve(page, action.locator).set_input_files(str(resume))
                 action.applied = True
                 plan.resume_uploaded = True
             except Exception as exc:

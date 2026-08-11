@@ -48,6 +48,8 @@ class PathsConfig(BaseModel):
     database: Path = Path("data/jobpilot.db")
     artifacts: Path = Path("data/artifacts")
     candidate: Path = Path("config/candidate.yaml")
+    #: Optional. Several resumes, one picked per posting. Falls back to `resume` when empty.
+    resumes: Path = Path("data/input/resumes")
 
 
 class BrowserConfig(BaseModel):
@@ -203,6 +205,10 @@ class Settings(BaseModel):
     @property
     def candidate_path(self) -> Path:
         return self.resolve(self.paths.candidate)
+
+    @property
+    def resumes_dir(self) -> Path:
+        return self.resolve(self.paths.resumes)
 
     def ensure_dirs(self) -> None:
         for d in (self.artifacts_dir, self.db_path.parent, self.excel_path.parent):
