@@ -22,3 +22,8 @@ lever:
 
 ashby:
   - ashby
+
+# SmartRecruiters needs a second call per posting to get the description, so it is capped
+# at 25 descriptions per board. Slug is the segment in jobs.smartrecruiters.com/<slug>.
+smartrecruiters:
+  - smartrecruiters

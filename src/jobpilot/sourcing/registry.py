@@ -10,11 +10,13 @@ from jobpilot.sourcing.ashby import AshbySource
 from jobpilot.sourcing.greenhouse import GreenhouseSource
 from jobpilot.sourcing.lever import LeverSource
 from jobpilot.sourcing.ports import SourcePort
+from jobpilot.sourcing.smartrecruiters import SmartRecruitersSource
 
 _FACTORIES: dict[str, Callable[[httpx.AsyncClient | None], SourcePort]] = {
     "greenhouse": lambda client: GreenhouseSource(client=client),
     "lever": lambda client: LeverSource(client=client),
     "ashby": lambda client: AshbySource(client=client),
+    "smartrecruiters": lambda client: SmartRecruitersSource(client=client),
 }
 
 SOURCE_NAMES: tuple[str, ...] = tuple(_FACTORIES)
