@@ -306,6 +306,16 @@ class PipelineRunner:
             app.status = Status.NEEDS_MANUAL
             app.block_reason = BlockReason.NO_FORM_FOUND
             app.error_message = "Form filled but no submit button was found."
+        elif not plan.looks_like_an_application:
+            # A newsletter box or a search field. Marking this ready would show a
+            # screenshot, say it is ready, and invite a click that applies to nothing.
+            app.status = Status.NEEDS_MANUAL
+            app.block_reason = BlockReason.NO_FORM_FOUND
+            app.error_message = (
+                f"This page has no application form — {len(plan.actions)} field(s) and no "
+                f"resume upload, which is a newsletter or search box rather than a job "
+                f"application. Open the link and check."
+            )
         elif plan.unfilled_required:
             app.status = Status.NEEDS_MANUAL
             app.error_message = "Required fields we could not answer: " + ", ".join(

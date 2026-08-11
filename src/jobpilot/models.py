@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -295,9 +295,41 @@ class FillPlan(BaseModel):
     resume_uploaded: bool = False
     notes: list[str] = Field(default_factory=list)
 
+    #: Minimum real fields before a form without a resume upload counts as an application.
+    #: A contact-us box has a name, an email and a message — three is not enough.
+    MIN_FIELDS_WITHOUT_RESUME: ClassVar[int] = 4
+
+    @property
+    def looks_like_an_application(self) -> bool:
+        """Whether this form is plausibly a job application rather than a newsletter box.
+
+        Four real rows once reached "Ready to submit" without being applications at all: a
+        product page with zero fields, a blog search box, a newsletter form, and a services
+        page whose "Enter your mail" input received a person's name. The cost is not a
+        wasted run — the human is shown a screenshot, told it is ready, and clicks Confirm
+        believing they applied.
+
+        A resume upload is the strongest single signal, because newsletters do not ask for
+        a CV. Without one, it takes several genuinely filled fields.
+        """
+        filled = [a for a in self.actions if a.applied]
+
+        # A label containing braces or a semicolon-separated declaration is scraped CSS,
+        # not a caption a human wrote. One of those on a form means the scan is confused.
+        if any("{" in (a.label_text or "") or "}" in (a.label_text or "") for a in self.actions):
+            return False
+
+        if self.resume_uploaded:
+            return len(filled) >= 2
+        return len(filled) >= self.MIN_FIELDS_WITHOUT_RESUME
+
     @property
     def is_submittable(self) -> bool:
-        return self.submit is not None and not self.unfilled_required
+        return (
+            self.submit is not None
+            and not self.unfilled_required
+            and self.looks_like_an_application
+        )
 
     def summary(self) -> str:
         filled = sum(1 for a in self.actions if a.applied)
