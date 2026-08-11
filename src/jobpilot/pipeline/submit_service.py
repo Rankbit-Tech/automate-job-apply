@@ -32,8 +32,16 @@ class SubmissionService:
         rejection = self._reject_reason(application_id)
         if rejection is not None:
             return rejection
-        async with BrowserSession(self.settings.browser) as browser:
-            return await self._submit(browser, application_id, note)
+        try:
+            async with BrowserSession(self.settings.browser) as browser:
+                return await self._submit(browser, application_id, note)
+        except Exception as exc:
+            # A failure here means the browser never got going or died on teardown, so
+            # nothing was sent. Report it as an outcome; never as a 500 to the person
+            # who just clicked Confirm & Submit.
+            log.exception("Submission could not run for application %d", application_id)
+            self._release(application_id)
+            return SubmitOutcome(ok=False, message=f"Could not run the browser: {exc}")
 
     async def submit_many(
         self, application_ids: list[int], note: str = ""
@@ -53,6 +61,12 @@ class SubmissionService:
         return results
 
     # ---- internals ---------------------------------------------------------------------
+
+    def _release(self, application_id: int) -> None:
+        """Hand a row back if it was claimed but never got as far as a submit click."""
+        self.repo.compare_and_set_status(
+            application_id, Status.SUBMITTING, Status.READY_TO_SUBMIT
+        )
 
     def _reject_reason(self, application_id: int) -> SubmitOutcome | None:
         app = self.repo.get(application_id)

@@ -19,6 +19,10 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from jobpilot.browsing.profile import signed_in_browser
+from jobpilot.browsing.registry import BOARD_NAMES, build_board
+from jobpilot.browsing.session import BrowseResult
+from jobpilot.browsing.session import collect as collect_from_board
 from jobpilot.config import Settings, load_candidate, load_candidate_if_present, load_settings
 from jobpilot.eval.dataset import DatasetError, load_dataset
 from jobpilot.eval.harness import (
@@ -501,6 +505,79 @@ def discover(
             f"only 4 of Stripe's 553 live postings are in India. Add more board tokens to "
             f"{board_path}, or drop --location to see what is there.[/yellow]"
         )
+
+
+@app.command()
+def browse(
+    role: str = typer.Option(..., "--role", "-r", help="e.g. 'SOC Analyst'"),
+    location: str = typer.Option("", "--location", "-l", help="e.g. Bengaluru, Karnataka"),
+    board: str = typer.Option("indeed", "--board", "-b", help=f"one of: {', '.join(BOARD_NAMES)}"),
+    pages: int = typer.Option(3, "--pages", help="How many result pages to read"),
+    import_rows: bool = typer.Option(False, "--import", help="Add what it finds to the worklist"),
+    yes: bool = typer.Option(False, "--yes", help="Skip the confirmation prompt"),
+) -> None:
+    """Read a job board in a browser you are signed into.
+
+    For employers who post only on Indeed, where there is no public API to ask. A visible
+    browser opens on a saved profile — sign in yourself the first time. It reads the results
+    you asked for and submits nothing; found jobs become ordinary rows that still stop at
+    Confirm & Submit.
+    """
+    settings, repo = _bootstrap()
+
+    try:
+        target = build_board(board)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    console.print(f"[yellow]{target.terms_note}[/yellow]")
+    console.print(
+        "[yellow]Automating a signed-in session is against these sites' terms of use, and "
+        "the account at risk is yours.[/yellow]"
+    )
+    if not yes and not typer.confirm(f"Open {board} and search for {role!r}?"):
+        raise typer.Abort
+
+    async def _go() -> BrowseResult:
+        async with signed_in_browser(settings) as context:
+            page = context.pages[0] if context.pages else await context.new_page()
+            return await collect_from_board(
+                target,
+                page,
+                role=role,
+                location=location,
+                classifier=RoleClassifier(settings.matching),
+                max_pages=pages,
+            )
+
+    result = asyncio.run(_go())
+
+    console.print(result.summary())
+    table = Table(title=f"{len(result.scored)} openings on {board}")
+    for column in ("Company", "Role", "Location", "Fit"):
+        table.add_column(column, overflow="fold")
+    for item in result.scored[:50]:
+        table.add_row(
+            item.posting.company, item.posting.title, item.posting.location, str(item.fit)
+        )
+    console.print(table)
+
+    if not result.scored:
+        console.print(
+            "[yellow]Nothing matched. If the window showed a sign-in page or a CAPTCHA, "
+            "solve it in that window and run this again — the profile remembers it.[/yellow]"
+        )
+        return
+
+    if import_rows:
+        for row in to_company_inputs(result.scored):
+            repo.upsert_from_input(row)
+        console.print(
+            f"[green]Added {len(result.scored)} rows[/green] — `jobpilot run` fills them."
+        )
+    else:
+        console.print("Nothing saved. Re-run with [bold]--import[/bold] to add these.")
 
 
 @app.command()

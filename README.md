@@ -93,6 +93,7 @@ Useful flags:
 | `jobpilot eval` | Score the classifier against postings you labelled by hand |
 | `jobpilot discover --location India` | Find live openings on public ATS job boards |
 | `jobpilot add <url>` | Add one job you found on LinkedIn, Naukri or anywhere else |
+| `jobpilot browse --role "SOC Analyst" --location Bengaluru` | Read Indeed in a browser you are signed into |
 | `jobpilot reset` | Clear the local database (does not un-submit anything) |
 
 ## 4. The dashboard
@@ -284,6 +285,38 @@ or paste it into the box in the dashboard toolbar. Most board Apply buttons redi
 employer's own Greenhouse or Lever, which JobPilot already fills — so a pasted link usually
 gets the whole pipeline anyway.
 
+### Reading Indeed directly
+
+Plenty of employers post only on Indeed, where there is no public API to ask. For those:
+
+```powershell
+jobpilot browse --role "SOC Analyst" --location "Bengaluru, Karnataka" --import
+jobpilot run
+```
+
+A **visible** browser opens on a saved profile under `data/browser-profile/`. Sign in
+yourself the first time; the session is remembered afterwards. It reads the results pages
+you asked for — three by default — and adds what fits to the worklist.
+
+Three things it will not do, enforced in code rather than by intention:
+
+- **It never handles your password.** There is no credential field anywhere in this project;
+  you sign in by hand in a real window.
+- **It never runs headless**, so you can watch it, solve a CAPTCHA if one appears, and close
+  the window if you change your mind.
+- **It never submits.** Found jobs become ordinary rows that stop at Confirm & Submit like
+  everything else.
+
+**The trade-off, stated plainly:** automating a signed-in session is against Indeed's terms
+of use, and the account at risk is yours. The command says so and asks before it opens
+anything. Low volume and human pacing are the mitigation, which is why the page cap is three
+and every load waits — raise those and you raise the risk.
+
+Only Indeed is supported, and only `in.indeed.com`. Probing on 2026-08-10: `www.indeed.com`
+returned a Cloudflare challenge (403) and `naukri.com` returned Akamai's Access Denied (403),
+both before any sign-in. An adapter that cannot load a page is not worth shipping, so neither
+was.
+
 ## 9. Layout
 
 ```
@@ -296,6 +329,7 @@ src/jobpilot/
   research/            plan -> harvest -> assess; every claim cites its evidence
   eval/                score the classifier against hand-labelled postings
   sourcing/            discover openings via public ATS APIs; intake a pasted URL
+  browsing/            read Indeed in a browser you signed into; never submits
   browser/
     session.py         Playwright lifecycle, screenshots, artifacts
     careers.py         find the relevant opening on a careers site

@@ -12,6 +12,8 @@ data/input/*
 !data/input/.gitkeep
 data/artifacts/
 data/logs/
+# Signed-in browser sessions. Committing this would publish your Indeed cookies.
+data/browser-profile/
 data/jobpilot.db
 data/jobpilot.db-*
 config/candidate.yaml

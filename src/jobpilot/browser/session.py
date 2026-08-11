@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 import sys
 from collections.abc import AsyncIterator
@@ -86,10 +87,15 @@ class BrowserSession:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
+        # Teardown must never raise. A dead Playwright driver ("Connection closed while
+        # reading from the driver") surfaced out of the submit endpoint as a bare 500,
+        # so the human who clicked Confirm & Submit saw a crash instead of a verdict.
         if self._browser:
-            await self._browser.close()
+            with contextlib.suppress(Exception):
+                await self._browser.close()
         if self._pw:
-            await self._pw.stop()
+            with contextlib.suppress(Exception):
+                await self._pw.stop()
         self._browser = None
         self._pw = None
 
@@ -119,7 +125,8 @@ class BrowserSession:
         try:
             yield page
         finally:
-            await context.close()
+            with contextlib.suppress(Exception):
+                await context.close()
 
 
 async def goto(page: Page, url: str, *, settle_ms: int = 1500) -> Response | None:
@@ -137,15 +144,23 @@ async def goto(page: Page, url: str, *, settle_ms: int = 1500) -> Response | Non
 
 
 async def autoscroll(page: Page, steps: int = 6, pause_ms: int = 350) -> None:
-    """Trigger lazy-loaded job lists."""
-    for _ in range(steps):
-        previous = await page.evaluate("document.body.scrollHeight")
-        await page.evaluate("window.scrollBy(0, document.body.scrollHeight)")
-        await page.wait_for_timeout(pause_ms)
-        current = await page.evaluate("document.body.scrollHeight")
-        if current == previous:
-            break
-    await page.evaluate("window.scrollTo(0, 0)")
+    """Trigger lazy-loaded job lists.
+
+    Anti-bot scripts on some careers sites throw from inside any injected evaluate
+    (`k.botDetected`), which used to abort the whole company. Scrolling is an
+    optimisation, so a page that refuses it just gets scanned unscrolled.
+    """
+    try:
+        for _ in range(steps):
+            previous = await page.evaluate("document.body.scrollHeight")
+            await page.evaluate("window.scrollBy(0, document.body.scrollHeight)")
+            await page.wait_for_timeout(pause_ms)
+            current = await page.evaluate("document.body.scrollHeight")
+            if current == previous:
+                break
+        await page.evaluate("window.scrollTo(0, 0)")
+    except Exception as exc:
+        log.debug("Could not scroll %s: %s", page.url, str(exc).splitlines()[0][:120])
 
 
 async def click_load_more(page: Page, max_clicks: int = 4) -> int:
